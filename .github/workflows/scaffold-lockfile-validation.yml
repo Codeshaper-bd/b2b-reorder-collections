@@ -18,4 +18,4 @@ jobs:
           node-version: '22'
       - run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
       - run: |
-          node -e "const fs=require('fs');const z=require('zlib');const s=z.gzipSync(fs.readFileSync('package-lock.json')).toString('base64');for(let i=0;i<s.length;i+=3000)console.log('LOCK_CHUNK:'+s.slice(i,i+3000));"
+          node -e "const fs=require('fs');const s=JSON.stringify(JSON.parse(fs.readFileSync('package-lock.json','utf8')));for(let i=0;i<s.length;i+=3000)console.log('LOCK_CHUNK:'+s.slice(i,i+3000));"

@@ -20,6 +20,9 @@ export default function Products() {
   const [params, setParams] = useSearchParams();
   const navigation = useNavigation();
   const importer = useFetcher<typeof action>();
+  const importPending = importer.state !== "idle";
+  const importFinished = devImport != null &&
+    ["completed", "blocked", "exhausted", "cancelled"].includes(devImport.status);
   function goTo(next: number) {
     const query = new URLSearchParams(params);
     query.set("page", String(next));
@@ -31,8 +34,9 @@ export default function Products() {
       {devImport && <AdminSection heading="Development product import">
         <s-paragraph>Manual development-store import. Only product IDs and titles are written to the workspace. No Shopify changes.</s-paragraph>
         <s-paragraph>Status: {devImport.status}. Pages committed: {devImport.pageCount}.</s-paragraph>
-        <s-button variant="primary" loading={importer.state !== "idle"}
-          disabled={importer.state !== "idle" || ["completed","blocked","exhausted","cancelled"].includes(devImport.status)}
+        {/* React 18 emits false custom-element props as attributes. Omit them when idle. */}
+        <s-button variant="primary" loading={importPending || undefined}
+          disabled={importPending || importFinished || undefined}
           onClick={() => importer.submit({intent:"import-product-page"},{method:"post"})}>
           {devImport.status === "not-started" ? "Import products" : "Import next page"}
         </s-button>

@@ -47,7 +47,11 @@ test("PostgreSQL queue persists checkpoints, deduplicates and fences tenants", a
     const before = Date.now();
     assert.equal(await failProductRun(db,next,"THROTTLED",15000),"retry_wait");
     assert.ok((await state(a,id1)).nextAttemptAt.getTime()>=before+14000);
+    const queued = await enqueueProducts(db,a,"another-job");
     assert.equal(await claimProductRun(db,a),null);
+    assert.ok((await db.syncThrottle.findUniqueOrThrow({where:{shopId:a.shopId}})).nextEligibleAt.getTime()>=before+14000);
+    await db.syncRun.update({where:{shopId_id:{shopId:a.shopId,id:queued}},data:{status:"cancelled"}});
+    await db.syncThrottle.update({where:{shopId:a.shopId},data:{nextEligibleAt:new Date(0)}});
     await db.syncRun.update({where:{shopId_id:{shopId:a.shopId,id:id1}},data:{nextAttemptAt:new Date(0)}});
     const resumed = await claimProductRun(db,a);
     assert.equal(resumed.cursor,"c1");

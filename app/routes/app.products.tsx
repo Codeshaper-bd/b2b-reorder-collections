@@ -54,7 +54,10 @@ export default function Products() {
         {limitReached && <s-paragraph>Preview limit reached. Full catalog browsing requires a later iteration.</s-paragraph>}
       </AdminSection>
       <AdminSection heading="Workspace">
-        <s-link href="/app">Back to overview</s-link>
+        <s-stack gap="base">
+          <s-link href="/app/variants">View stored variants and SKUs</s-link>
+          <s-link href="/app">Back to overview</s-link>
+        </s-stack>
       </AdminSection>
     </AdminPage>
   );

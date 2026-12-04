@@ -45,7 +45,7 @@ export async function enqueueProducts(db: PrismaClient, identity: Identity, key:
   });
 }
 
-export async function claimProductRun(db: PrismaClient, identity: Identity): Promise<Lease | null> {
+export async function claimProductRun(db: PrismaClient, identity: Identity, runId?: string): Promise<Lease | null> {
   return db.$transaction(async tx => {
     const now = await lockIdentity(tx, identity);
     const throttle = await tx.syncThrottle.findUnique({where:{shopId:identity.shopId}});
@@ -58,7 +58,7 @@ export async function claimProductRun(db: PrismaClient, identity: Identity): Pro
         leaseId:null,leaseUntil:null,nextAttemptAt:now,safeErrorCode:"lease-expired",
       }});
     }
-    const run = await tx.syncRun.findFirst({where:{...identity,resource:"products",queryVersion:"products-v1",windowKey:"full",
+    const run = await tx.syncRun.findFirst({where:{...identity,...(runId ? {id:runId} : {}),resource:"products",queryVersion:"products-v1",windowKey:"full",
       status:{in:["queued","retry_wait"]},attempts:{lt:MAX_ATTEMPTS},nextAttemptAt:{lte:now}},
       orderBy:[{nextAttemptAt:"asc"},{createdAt:"asc"},{id:"asc"}],include:{checkpoint:true}});
     if (!run || !run.checkpoint || run.checkpoint.completed) return null;

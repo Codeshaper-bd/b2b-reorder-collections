@@ -12,11 +12,11 @@ const env = {
   SHOPIFY_APP_URL: `https://${host}`,
 };
 
-test("only the current opt-in Codespaces Shopify preview host is accepted", () => {
-  assert.deepEqual(devImportActionOrigins(env), [host]);
+test("only the Shopify proxy origin is accepted for the current opt-in Codespace", () => {
+  assert.deepEqual(devImportActionOrigins(env), ["localhost:4040"]);
   assert.deepEqual(devImportActionOrigins({
     ...env, SHOPIFY_APP_URL: undefined, HOST: `https://${host}/`,
-  }), [host]);
+  }), ["localhost:4040"]);
 
   for (const override of [
     { NODE_ENV: "production" },

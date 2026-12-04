@@ -129,5 +129,12 @@ model UninstallEvent {
   observedGeneration String @default("unknown")
   lastReceivedAt DateTime @default(now())
   deliveries Int @default(1)
+  processedDeliveries Int @default(0)
+  attempts Int @default(0)
+  nextAttemptAt DateTime @default(now())
+  leaseUntil DateTime?
+  leaseId String?
+  outcome String?
+  @@index([nextAttemptAt, leaseUntil])
   @@id([shopId, digest, observedGeneration])
 }

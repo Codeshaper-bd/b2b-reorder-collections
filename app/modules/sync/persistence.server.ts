@@ -8,7 +8,7 @@ type CatalogPage<Item> = { items: Item[]; cursor: string | null; done: boolean }
 type ProductPage = CatalogPage<{ id: string; title: string }>;
 type VariantPage = CatalogPage<{ id: string; productId: string; productTitle: string; sku: string | null }>;
 type Resource = "products" | "variants";
-const queryVersion = { products: "products-v1", variants: "variants-v1" } as const;
+const queryVersion = { products: "products-v1", variants: "variants-v2" } as const;
 const MAX_ATTEMPTS = 5;
 const MAX_PAGES = 1000;
 const MAX_DELAY_MS = 86_400_000;
@@ -42,6 +42,14 @@ async function enqueueCatalogRun(db: PrismaClient, identity: Identity, key: stri
     if (existing) {
       if (existing.queryVersion !== queryVersion[resource] || existing.windowKey !== "full") throw new Error("key-conflict");
       return existing.id;
+    }
+    if (resource === "variants") {
+      const active = await tx.syncRun.findFirst({
+        where: { ...identity, resource, queryVersion: queryVersion.variants, windowKey: "full",
+          status: { in: ["queued", "running", "retry_wait"] } },
+        select: { id: true },
+      });
+      if (active) throw new Error("variant-scan-in-progress");
     }
     const run = await tx.syncRun.create({data:{...unique,queryVersion:queryVersion[resource],windowKey:"full",checkpoint:{create:{}}}});
     return run.id;
@@ -170,10 +178,22 @@ export async function commitVariantPage(db: PrismaClient, lease: Lease, page: Va
       });
     }
     for (const { id, productId, sku } of page.items) {
+      const snapshot = { productId, sku, lastSeenCatalogRunId: lease.runId, missingFromCatalog: false };
       await tx.productVariant.upsert({
         where: { shopId_id: { shopId, id } },
-        create: { shopId, id, productId, sku },
-        update: { productId, sku },
+        create: { shopId, id, ...snapshot },
+        update: snapshot,
+      });
+    }
+
+    // A complete, fenced scan is the only point at which absence is meaningful.
+    if (page.done) {
+      await tx.productVariant.updateMany({
+        where: {
+          shopId, missingFromCatalog: false,
+          OR: [{ lastSeenCatalogRunId: null }, { lastSeenCatalogRunId: { not: lease.runId } }],
+        },
+        data: { missingFromCatalog: true },
       });
     }
   });

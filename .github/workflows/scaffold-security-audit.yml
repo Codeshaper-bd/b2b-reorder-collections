@@ -1,0 +1,22 @@
+name: Isolated scaffold dependency audit
+on:
+  push:
+    branches: [devos/scaffold-security-audit]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Full dependency audit
+        run: npm audit --json
+      - name: Production dependency audit
+        if: always()
+        run: npm audit --omit=dev --json

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [devos/automation-v1]
-    paths: ['.github/workflows/devos-smoke.yml']
+    paths: ['.github/workflows/devos-smoke.yml', 'devos/**']
 permissions:
   contents: read
 jobs:
@@ -24,6 +24,7 @@ jobs:
           DEVOS_GITHUB_TOKEN: ${{ secrets.DEVOS_GITHUB_TOKEN }}
         run: node devos/dispatch.mjs dry-run
       - name: Check Anthropic credential without generating text
+        if: always()
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |

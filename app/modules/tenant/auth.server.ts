@@ -7,7 +7,7 @@ export async function authenticateTenant(request: Request) {
   const { session, admin } = await authenticate.admin(request);
   const response = await admin.graphql("#graphql\nquery TenantIdentity { shop { id myshopifyDomain } currentAppInstallation { id } }");
   if (!response.ok) throw new Response("Identity unavailable", { status: 503 });
-  const result = await response.json();
+  const result: { errors?: unknown[]; data?: { shop?: { id?: string; myshopifyDomain?: string }; currentAppInstallation?: { id?: string } } } = await response.json();
   const shop = result.data?.shop;
   const installation = result.data?.currentAppInstallation;
   if (result.errors?.length || shop?.myshopifyDomain !== session.shop ||
@@ -15,6 +15,7 @@ export async function authenticateTenant(request: Request) {
       !/^gid:\/\/shopify\/AppInstallation\/\d+$/.test(installation?.id ?? "")) {
     throw new Response("Identity unavailable", { status: 403 });
   }
+  if (!shop?.id || !installation?.id) throw new Response("Identity unavailable", { status: 403 });
   await provisionWorkspace(db, session.shop);
   // Never replace an existing stable shop identity with a different identity.
   const bound = await db.shop.updateMany({

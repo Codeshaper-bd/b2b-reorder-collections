@@ -41,6 +41,7 @@ model Shop {
   shopifyShopId String? @unique
   installationId String?
   uninstallEvents UninstallEvent[]
+  syncRuns SyncRun[]
   companies Company[]
   products Product[]
 }
@@ -147,4 +148,48 @@ model RecoveryAudit {
   actor String
   createdAt DateTime @default(now())
   @@index([shopId, createdAt])
+}
+
+enum SyncStatus {
+  queued
+  running
+  retry_wait
+  completed
+  exhausted
+  cancelled
+  blocked
+}
+
+model SyncRun {
+  shopId String
+  id String @default(uuid())
+  installationId String
+  resource String
+  idempotencyKey String
+  queryVersion String
+  windowKey String
+  status SyncStatus @default(queued)
+  attempts Int @default(0)
+  nextAttemptAt DateTime @default(now())
+  leaseId String?
+  leaseUntil DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+  pageCount Int @default(0)
+  safeErrorCode String?
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  checkpoint SyncCheckpoint?
+  @@id([shopId, id])
+  @@unique([shopId, installationId, resource, idempotencyKey])
+  @@index([shopId, status, nextAttemptAt])
+}
+
+model SyncCheckpoint {
+  shopId String
+  runId String
+  cursor String? @db.VarChar(1024)
+  seenCursors String[] @default([])
+  completed Boolean @default(false)
+  run SyncRun @relation(fields: [shopId, runId], references: [shopId, id], onDelete: Cascade)
+  @@id([shopId, runId])
 }

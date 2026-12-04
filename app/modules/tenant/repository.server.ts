@@ -42,7 +42,7 @@ export async function scopedRepository(db: PrismaClient, authenticatedShop: stri
         throw new Response("Invalid page", { status: 400 });
       }
       const rows = await db.productVariant.findMany({
-        where: { shopId },
+        where: { shopId, missingFromCatalog: false },
         select: { id: true, sku: true, product: { select: { id: true, title: true } } },
         orderBy: { id: "asc" }, skip: (page - 1) * 50, take: 51,
       });

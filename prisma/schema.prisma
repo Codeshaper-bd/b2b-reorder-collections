@@ -126,5 +126,8 @@ model UninstallEvent {
   installationId String?
   receivedAt DateTime @default(now())
   shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
-  @@id([shopId, digest])
+  observedGeneration String @default("unknown")
+  lastReceivedAt DateTime @default(now())
+  deliveries Int @default(1)
+  @@id([shopId, digest, observedGeneration])
 }

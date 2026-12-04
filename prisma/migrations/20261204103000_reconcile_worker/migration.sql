@@ -1,0 +1,2 @@
+ALTER TABLE "UninstallEvent" ADD COLUMN "processedDeliveries" INTEGER NOT NULL DEFAULT 0, ADD COLUMN "attempts" INTEGER NOT NULL DEFAULT 0, ADD COLUMN "nextAttemptAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, ADD COLUMN "leaseUntil" TIMESTAMP(3), ADD COLUMN "leaseId" TEXT, ADD COLUMN "outcome" TEXT;
+CREATE INDEX "UninstallEvent_nextAttemptAt_leaseUntil_idx" ON "UninstallEvent"("nextAttemptAt","leaseUntil");

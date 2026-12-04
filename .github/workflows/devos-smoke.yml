@@ -23,10 +23,15 @@ jobs:
           NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
           DEVOS_GITHUB_TOKEN: ${{ secrets.DEVOS_GITHUB_TOKEN }}
         run: node devos/dispatch.mjs dry-run
-      - name: Check Anthropic credential without generating text
-        if: always()
+      - name: OAuth credential guard
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: |
-          test -n "$ANTHROPIC_API_KEY"
-          curl --fail --silent --show-error -o /dev/null -H "x-api-key: $ANTHROPIC_API_KEY" -H 'anthropic-version: 2023-06-01' https://api.anthropic.com/v1/models
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: test -n "$CLAUDE_CODE_OAUTH_TOKEN" && test -z "${ANTHROPIC_API_KEY:-}"
+      - name: Claude OAuth smoke (one turn, no tools)
+        uses: anthropics/claude-code-action/base-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: "Reply exactly DEVOS_OAUTH_OK. Do not use tools, modify files, or perform any other action."
+          claude_args: '--max-turns 1 --tools ""'
+      - name: Confirm repository unchanged
+        run: git diff --exit-code && test -z "$(git status --porcelain)"

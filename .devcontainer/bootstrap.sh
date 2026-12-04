@@ -10,5 +10,5 @@ npm ci --ignore-scripts
 npm install --global --ignore-scripts @shopify/cli@5.2.1
 shopify version
 npm run setup
-npm test
+NODE_OPTIONS=--experimental-strip-types npm test
 echo 'Development environment prepared. No Shopify app linked or started.'

@@ -32,6 +32,6 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           prompt: "Reply exactly DEVOS_OAUTH_OK. Do not use tools, modify files, or perform any other action."
-          claude_args: '--max-turns 1 --tools ""'
+          claude_args: '--max-turns 1 --disallowedTools "Bash,Read,Edit,Write,Glob,Grep,WebFetch,WebSearch,Agent,Task"'
       - name: Confirm repository unchanged
         run: git diff --exit-code && test -z "$(git status --porcelain)"

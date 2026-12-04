@@ -18,6 +18,10 @@ test("only the Shopify proxy origin is accepted for the current opt-in Codespace
     ...env, SHOPIFY_APP_URL: undefined, HOST: `https://${host}/`,
   }), ["localhost:4040"]);
 
+  assert.deepEqual(devImportActionOrigins({
+    ...env, B2B_DEV_PRODUCT_IMPORT: "0", B2B_DEV_DIRECTORY_IMPORT: "1",
+  }), ["localhost:4040"]);
+
   for (const override of [
     { NODE_ENV: "production" },
     { CODESPACES: undefined },

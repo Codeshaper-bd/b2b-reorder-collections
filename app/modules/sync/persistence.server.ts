@@ -7,6 +7,16 @@ type Lease = Identity & { runId: string; leaseId: string; cursor: string | null 
 type ProductPage = { items: { id: string; title: string }[]; cursor: string | null; done: boolean };
 const MAX_ATTEMPTS = 5;
 const MAX_PAGES = 1000;
+const MAX_DELAY_MS = 86_400_000;
+
+// Called only under the shop row lock. Never shorten an existing throttle.
+async function deferShop(tx: Tx, shopId: string, now: Date, delayMs: number) {
+  if (delayMs <= 0) return;
+  const nextEligibleAt = new Date(now.getTime() + delayMs);
+  const existing = await tx.syncThrottle.findUnique({where:{shopId}});
+  if (existing && existing.nextEligibleAt >= nextEligibleAt) return;
+  await tx.syncThrottle.upsert({where:{shopId},create:{shopId,nextEligibleAt},update:{nextEligibleAt}});
+}
 
 // Internal candidate only. Not an authorization boundary. No route, scheduler or Shopify
 // transport is connected; a future caller must independently authenticate the installation.
@@ -38,6 +48,8 @@ export async function enqueueProducts(db: PrismaClient, identity: Identity, key:
 export async function claimProductRun(db: PrismaClient, identity: Identity): Promise<Lease | null> {
   return db.$transaction(async tx => {
     const now = await lockIdentity(tx, identity);
+    const throttle = await tx.syncThrottle.findUnique({where:{shopId:identity.shopId}});
+    if (throttle && throttle.nextEligibleAt > now) return null;
     const running = await tx.syncRun.findFirst({where:{shopId:identity.shopId,status:"running"}});
     if (running?.leaseUntil && running.leaseUntil > now && running.installationId === identity.installationId) return null;
     if (running) {
@@ -66,7 +78,8 @@ async function fenced(tx: Tx, lease: Lease) {
   return {run,now,checkpoint:run.checkpoint};
 }
 
-export async function commitProductPage(db: PrismaClient, lease: Lease, page: ProductPage) {
+export async function commitProductPage(db: PrismaClient, lease: Lease, page: ProductPage, delayMs=0) {
+  if (!Number.isSafeInteger(delayMs)||delayMs<0||delayMs>MAX_DELAY_MS) throw new Error("invalid-delay");
   if (!Array.isArray(page.items) || page.items.length>25 || typeof page.done!=="boolean" ||
       (page.done?page.cursor!==null:typeof page.cursor!=="string"||!page.cursor||page.cursor.length>1024)) throw new Error("invalid-page");
   for (const item of page.items) {
@@ -82,6 +95,7 @@ export async function commitProductPage(db: PrismaClient, lease: Lease, page: Pr
     }
     const [clock] = await tx.$queryRaw<{ now: Date }[]>`SELECT (clock_timestamp() AT TIME ZONE 'UTC') AS now`;
     if (run.leaseUntil!<=clock.now) throw new Error("stale-lease");
+    await deferShop(tx,lease.shopId,clock.now,delayMs);
     await tx.syncCheckpoint.update({where:{shopId_runId:{shopId:lease.shopId,runId:run.id}},data:{
       cursor:page.cursor,completed:page.done,seenCursors:page.done?checkpoint.seenCursors:[...checkpoint.seenCursors,page.cursor!]}});
     await tx.syncRun.update({where:{shopId_id:{shopId:lease.shopId,id:run.id}},data:{
@@ -95,10 +109,11 @@ export async function failProductRun(db: PrismaClient, lease: Lease, code: Failu
   if (!["THROTTLED","NETWORK","SERVER","INVALID_PAGE","PERMISSION","AUTH"].includes(code)) throw new Error("invalid-error-code");
   return db.$transaction(async tx=>{
     const {run,now}=await fenced(tx,lease);
-    const validDelay=Number.isSafeInteger(retryAfterMs)&&retryAfterMs>=0&&retryAfterMs<=86_400_000;
+    const validDelay=Number.isSafeInteger(retryAfterMs)&&retryAfterMs>=0&&retryAfterMs<=MAX_DELAY_MS;
     const retryable=["THROTTLED","NETWORK","SERVER","INVALID_PAGE"].includes(code);
     const status=!retryable||!validDelay?"blocked":run.attempts>=MAX_ATTEMPTS?"exhausted":"retry_wait";
     const delay=validDelay?Math.max(retryAfterMs,Math.min(300_000,2000*2**(run.attempts-1))):0;
+    if (retryable) await deferShop(tx,lease.shopId,now,validDelay?delay:MAX_DELAY_MS);
     await tx.syncRun.update({where:{shopId_id:{shopId:lease.shopId,id:run.id}},data:{
       status,nextAttemptAt:new Date(now.getTime()+delay),leaseId:null,leaseUntil:null,safeErrorCode:code}});
     return status;

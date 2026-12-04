@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { recordUninstall } from "../app/modules/tenant/uninstall-inbox.server.ts";
-import { processProductPage } from "../app/modules/sync/product-worker.server.ts";
-import { enqueueProducts, claimProductRun, commitProductPage, failProductRun } from "../app/modules/sync/persistence.server.ts";
+import { processProductPage, processVariantPage } from "../app/modules/sync/product-worker.server.ts";
+import { enqueueProducts, enqueueVariants, claimProductRun, claimVariantRun, commitProductPage, failProductRun } from "../app/modules/sync/persistence.server.ts";
 
 const product = (n, title = "Synthetic") => ({ id: "gid://shopify/Product/" + n, title });
 
@@ -149,6 +149,52 @@ test("a targeted manual run cannot claim another job or commit after uninstall d
     assert.equal((await db.syncCheckpoint.findUniqueOrThrow({where:{shopId_runId:{shopId:identity.shopId,runId:targetId}}})).completed,false);
   } finally {
     await db.shop.deleteMany({where:{id:identity.shopId}});
+    await db.$disconnect();
+  }
+});
+
+test("variant worker resumes by cursor and upserts variant IDs without collapsing duplicate SKUs", async () => {
+  const url = new URL(process.env.DATABASE_URL);
+  assert.equal(url.pathname, "/b2b_test");
+  assert.ok(["localhost", "127.0.0.1"].includes(url.hostname));
+  const db = new PrismaClient();
+  const suffix = randomUUID();
+  const identity = { shopId: "variants-" + suffix, installationId: "gid://shopify/AppInstallation/42" };
+  const domain = "variants-" + suffix + ".myshopify.com";
+  const shopifyShopId = "gid://shopify/Shop/42";
+  try {
+    await db.shop.create({ data: { id: identity.shopId, domain, shopifyShopId, installationId: identity.installationId } });
+    const unrelated = await enqueueProducts(db, identity, "catalog");
+    const runId = await enqueueVariants(db, identity, "catalog");
+    assert.notEqual(runId, unrelated);
+    assert.equal(await enqueueVariants(db, identity, "catalog"), runId);
+    assert.equal(await claimVariantRun(db, identity, unrelated), null);
+    const variant = (id, sku) => ({
+      id: "gid://shopify/ProductVariant/" + id, sku,
+      product: { id: "gid://shopify/Product/1", title: "Synthetic parent" },
+    });
+    const response = (nodes, hasNextPage, endCursor) => Response.json({ data: {
+      shop: { id: shopifyShopId, myshopifyDomain: domain },
+      currentAppInstallation: { id: identity.installationId },
+      productVariants: { nodes, pageInfo: { hasNextPage, endCursor } },
+    } });
+    assert.equal(await processVariantPage(db, identity, async (query, { variables }) => {
+      assert.match(query, /productVariants\(first: 25/);
+      assert.equal(variables.after, null);
+      return response([variant(1, "DUP"), variant(2, "DUP")], true, "page-1");
+    }, runId), "page-committed");
+    await db.syncThrottle.update({ where: { shopId: identity.shopId }, data: { nextEligibleAt: new Date(0) } });
+    assert.equal(await processVariantPage(db, identity, async (_, { variables }) => {
+      assert.equal(variables.after, "page-1");
+      return response([variant(1, "DUP"), variant(3, null)], false, null);
+    }, runId), "completed");
+    const variants = await db.productVariant.findMany({ where: { shopId: identity.shopId }, orderBy: { id: "asc" } });
+    assert.deepEqual(variants.map(row => row.sku), ["DUP", "DUP", null]);
+    assert.equal(await db.product.count({ where: { shopId: identity.shopId } }), 1);
+    assert.equal(await db.syncRun.findUniqueOrThrow({ where: { shopId_id: { shopId: identity.shopId, id: unrelated } } }).then(run => run.status), "queued");
+    assert.equal(await processVariantPage(db, identity, async () => assert.fail("completed run must not fetch again"), runId), "idle");
+  } finally {
+    await db.shop.deleteMany({ where: { id: identity.shopId } });
     await db.$disconnect();
   }
 });

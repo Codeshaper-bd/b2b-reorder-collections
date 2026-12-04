@@ -11,6 +11,16 @@ export async function scopedRepository(db: PrismaClient, authenticatedShop: stri
   // No raw client, arbitrary filters, or caller-controlled tenant IDs are exposed.
   return Object.freeze({
     listCompanies: () => db.company.findMany({ where: { shopId }, take: 100, orderBy: { id: "asc" } }),
+    listCompanyDirectory: async (page: number, view: "companies" | "locations") => {
+      if (!Number.isSafeInteger(page) || page < 1 || page > 1000 ||
+          (view !== "companies" && view !== "locations")) throw new Response("Invalid directory query", { status: 400 });
+      const options = { where: { shopId }, orderBy: { id: "asc" as const }, skip: (page - 1) * 50, take: 51 };
+      const rows = view === "companies"
+        ? (await db.company.findMany({ ...options, select: { id: true, name: true } })).map(row => ({ ...row, companyName: null as string | null }))
+        : (await db.companyLocation.findMany({ ...options, select: { id: true, name: true, company: { select: { name: true } } } })).map(row => ({ id: row.id, name: row.name, companyName: row.company.name }));
+      return { rows: rows.slice(0, 50), hasPreviousPage: page > 1,
+        hasNextPage: page < 1000 && rows.length > 50, limitReached: page === 1000 && rows.length > 50 };
+    },
     getCompany: (id: string) => db.company.findUnique({ where: { shopId_id: { shopId, id } } }),
     getLocation: (id: string) => db.companyLocation.findUnique({ where: { shopId_id: { shopId, id } } }),
     listProductsPage: async (page: number) => {

@@ -92,7 +92,7 @@ export default function Companies() {
         )}
         {limitReached && <s-paragraph>Preview limit reached.</s-paragraph>}
       </AdminSection>
-      {devImport && <DirectoryImport key={view} view={view} {...devImport} />}
+      {devImport && <DirectoryImport key={view} view={locations ? "locations" : "companies"} {...devImport} />}
       <AdminSection heading="Workspace"><s-link href="/app">Back to overview</s-link></AdminSection>
     </AdminPage>
   );

@@ -1,0 +1,121 @@
+name: DevOS isolated E2E
+on:
+  push:
+    branches: [devos/e2e-validation]
+    paths: ['.github/workflows/devos-e2e.yml']
+  pull_request:
+    branches: [devos/e2e-validation]
+permissions:
+  contents: read
+concurrency:
+  group: devos-isolated-e2e-${{ github.event_name }}
+  cancel-in-progress: false
+jobs:
+  plan:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/devos/e2e-validation' && vars.DEVOS_ENABLED != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      issue: ${{ steps.plan.outputs.issue }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - id: plan
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          DEVOS_GITHUB_TOKEN: ${{ secrets.DEVOS_GITHUB_TOKEN }}
+          DEVOS_ENABLED: ${{ vars.DEVOS_ENABLED }}
+        run: node devos/e2e-validation.mjs plan
+  code:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: anthropics/claude-code-action/base-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: 'Synthetic E2E-001 test. Create only devos-e2e/fixture.txt with exactly DEVOS_E2E_OK and one trailing newline. Do not touch any other file. No shell, external services or commits. Use Write tool.'
+          claude_args: '--max-turns 5 --allowedTools "Write,Read" --disallowedTools "Bash,WebFetch,WebSearch,Agent,Task,Edit"'
+      - name: Validate exact candidate
+        run: |
+          git add -A
+          test "$(git diff --cached --name-only)" = "devos-e2e/fixture.txt"
+          test -f devos-e2e/fixture.txt && test ! -L devos-e2e/fixture.txt
+          printf 'DEVOS_E2E_OK\n' | cmp - devos-e2e/fixture.txt
+          cp devos-e2e/fixture.txt "$RUNNER_TEMP/fixture.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-fixture
+          path: ${{ runner.temp }}/fixture.txt
+          retention-days: 1
+  publish:
+    needs: [plan, code]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: synthetic-fixture
+          path: ${{ runner.temp }}/fixture
+      - name: Publish isolated draft
+        env:
+          GH_TOKEN: ${{ secrets.DEVOS_GITHUB_TOKEN }}
+          ISSUE: ${{ needs.plan.outputs.issue }}
+        run: |
+          [[ "$ISSUE" =~ ^[0-9]+$ ]]
+          printf 'DEVOS_E2E_OK\n' | cmp - "$RUNNER_TEMP/fixture/fixture.txt"
+          mkdir -p devos-e2e
+          cp "$RUNNER_TEMP/fixture/fixture.txt" devos-e2e/fixture.txt
+          branch="devos/e2e-candidate-$GITHUB_RUN_ID"
+          git switch -c "$branch"
+          git add devos-e2e/fixture.txt
+          git -c user.name=DevOS -c user.email=devos@users.noreply.github.com commit -m "test: synthetic E2E fixture"
+          gh auth setup-git
+          git push origin "$branch"
+          gh pr create --draft --base devos/e2e-validation --head "$branch" --title "E2E-001 isolated fixture" --body "Synthetic test only. Related issue #$ISSUE. Never merge into main."
+          echo "Candidate commit $(git rev-parse HEAD)"
+  isolated-ci:
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'devos/e2e-candidate-') && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - run: |
+          printf 'DEVOS_E2E_OK\n' | cmp - devos-e2e/fixture.txt
+          node --check devos/dispatch.mjs
+          node --test devos/policy.test.mjs
+  reconcile:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Await isolated CI and reconcile
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          DEVOS_GITHUB_TOKEN: ${{ secrets.DEVOS_GITHUB_TOKEN }}
+          DEVOS_ENABLED: ${{ vars.DEVOS_ENABLED }}
+        run: |
+          for i in $(seq 1 18); do
+            if node devos/e2e-validation.mjs reconcile; then exit 0; fi
+            sleep 10
+          done
+          exit 1

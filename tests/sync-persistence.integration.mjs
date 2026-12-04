@@ -30,8 +30,18 @@ test("PostgreSQL queue persists checkpoints, deduplicates and fences tenants", a
     await commitProductPage(db,bLease,{items:[product(1)],cursor:null,done:true});
     assert.equal((await state(b,bId)).status,"completed");
     await assert.rejects(commitProductPage(db,{...first,shopId:b.shopId,installationId:b.installationId},{items:[product(7)],cursor:null,done:true}),/stale-lease/);
-    // A failure on the second write must roll back the first product and checkpoint.
-    await assert.rejects(commitProductPage(db,first,{items:[product(1),product(2,"\u0000")],cursor:"c1",done:false}));
+    // Force an actual database constraint failure on the second upsert.
+    // This runs only in the guarded synthetic database.
+    const marker = "rollback-" + suffix;
+    const constraint = "sync_rollback_" + suffix.replace(/-/g,"");
+    await db.$executeRawUnsafe(`ALTER TABLE "Product" ADD CONSTRAINT "${constraint}" CHECK ("title" <> '${marker}')`);
+    try {
+      await assert.rejects(commitProductPage(db,first,{items:[product(1),product(2,marker)],cursor:"c1",done:false}));
+    } finally {
+      await db.$executeRawUnsafe(`ALTER TABLE "Product" DROP CONSTRAINT "${constraint}"`);
+    }
+    await assert.rejects(commitProductPage(db,first,{items:[],cursor:"c1",done:false}),/invalid-page/);
+    await assert.rejects(commitProductPage(db,first,{items:[product(1),product(1)],cursor:"c1",done:false}),/invalid-row/);
     assert.equal(await rows(a),0);
     assert.equal((await state(a,id1)).checkpoint.cursor,null);
     await db.syncRun.update({where:{shopId_id:{shopId:a.shopId,id:id1}},data:{leaseUntil:new Date(0)}});

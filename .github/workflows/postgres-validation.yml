@@ -1,7 +1,7 @@
 name: Isolated PostgreSQL validation
 on:
   push:
-    branches: [devos/postgres-validation]
+    branches: [devos/prisma7-validation]
 permissions:
   contents: read
 jobs:
@@ -31,13 +31,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - run: |
+          node -e "const fs=require('fs');const s=JSON.stringify(JSON.parse(fs.readFileSync('package-lock.json','utf8')));for(let i=0;i<s.length;i+=3000)console.log('LOCK_CHUNK:'+s.slice(i,i+3000));"
       - run: npm ci --ignore-scripts
       - run: npx --no-install prisma validate
       - run: npm run typecheck
       - run: npx --no-install prisma migrate deploy
       - run: npx --no-install prisma migrate status
-      - run: node --test tests/postgres.integration.mjs
+      - run: node --test tests/postgres.integration.mjs tests/session-storage.integration.mjs
       - run: npm run lint && npm test && npm run build
+      - name: Inspect full dependencies
+        if: always()
+        run: npm audit --json
       - name: Inspect production dependencies
         if: always()
         run: npm audit --omit=dev --json

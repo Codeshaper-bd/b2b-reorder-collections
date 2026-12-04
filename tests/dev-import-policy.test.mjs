@@ -1,0 +1,15 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {canUseDevImport} from "../app/modules/sync/dev-import-policy.mjs";
+
+const env={NODE_ENV:"development",CODESPACES:"true",B2B_DEV_PRODUCT_IMPORT:"1",DATABASE_URL:"postgresql://b2b_dev:local_dev_only@postgres:5432/b2b_dev"};
+const shop="codeshaper-b2b-dev.myshopify.com";
+test("development import is opt-in and limited to one approved store",()=>{
+ assert.equal(canUseDevImport(env,shop,"read_companies,read_products"),true);
+ for (const overrides of [{NODE_ENV:"production"},{NODE_ENV:undefined},{CODESPACES:undefined},{B2B_DEV_PRODUCT_IMPORT:undefined},{B2B_DEV_PRODUCT_IMPORT:"0"},{DATABASE_URL:undefined},{DATABASE_URL:"postgresql://other@postgres/b2b_dev"},{DATABASE_URL:"postgresql://b2b_dev:local_dev_only@postgres:5432/b2b_test"}]) {
+   assert.equal(canUseDevImport({...env,...overrides},shop,"read_products"),false);
+ }
+ assert.equal(canUseDevImport(env,"foreign.myshopify.com","read_products"),false);
+ assert.equal(canUseDevImport(env,shop,"read_orders"),false);
+ assert.equal(canUseDevImport(env,shop,"not_read_products"),false);
+});

@@ -138,3 +138,13 @@ model UninstallEvent {
   @@index([nextAttemptAt, leaseUntil])
   @@id([shopId, digest, observedGeneration])
 }
+
+model RecoveryAudit {
+  id String @id @default(uuid())
+  shopId String
+  digest String
+  observedGeneration String
+  actor String
+  createdAt DateTime @default(now())
+  @@index([shopId, createdAt])
+}

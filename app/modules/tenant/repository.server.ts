@@ -13,6 +13,19 @@ export async function scopedRepository(db: PrismaClient, authenticatedShop: stri
     listCompanies: () => db.company.findMany({ where: { shopId }, take: 100, orderBy: { id: "asc" } }),
     getCompany: (id: string) => db.company.findUnique({ where: { shopId_id: { shopId, id } } }),
     getLocation: (id: string) => db.companyLocation.findUnique({ where: { shopId_id: { shopId, id } } }),
+    listProductsPage: async (page: number) => {
+      // The tenant comes only from verified authentication, not the URL.
+      if (!Number.isSafeInteger(page) || page < 1 || page > 1000) {
+        throw new Response("Invalid page", { status: 400 });
+      }
+      const rows = await db.product.findMany({
+        where: { shopId }, select: { id: true, title: true },
+        orderBy: { id: "asc" }, skip: (page - 1) * 50, take: 51,
+      });
+      return { products: rows.slice(0, 50), hasPreviousPage: page > 1,
+        hasNextPage: page < 1000 && rows.length > 50,
+        limitReached: page === 1000 && rows.length > 50 };
+    },
     getProduct: (id: string) => db.product.findUnique({ where: { shopId_id: { shopId, id } } }),
     getVariant: (id: string) => db.productVariant.findUnique({ where: { shopId_id: { shopId, id } } }),
     getOrder: (id: string) => db.order.findUnique({ where: { shopId_id: { shopId, id } } }),

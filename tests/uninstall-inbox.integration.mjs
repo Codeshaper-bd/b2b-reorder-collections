@@ -14,9 +14,10 @@ test('concurrent signed payload replays persist once without deleting new creden
   await db.session.create({data:{id:'offline_'+shop,shop,state:'test',accessToken:'synthetic'}});
   await Promise.all(Array.from({length:8},()=>recordUninstall(db,shop,'APP_UNINSTALLED',raw)));
   assert.equal(await db.uninstallEvent.count({where:{shopId:shop}}),1);
+  assert.equal((await db.uninstallEvent.findFirst({where:{shopId:shop}})).deliveries,8);
   await db.shop.update({where:{id:shop},data:{installationId:'gid://shopify/AppInstallation/2'}});
   await recordUninstall(db,shop,'APP_UNINSTALLED',raw);
-  assert.equal(await db.uninstallEvent.count({where:{shopId:shop}}),1);
+  assert.equal(await db.uninstallEvent.count({where:{shopId:shop}}),2);
   assert.equal((await db.session.findUnique({where:{id:'offline_'+shop}})).accessToken,'synthetic');
   await assert.rejects(recordUninstall(db,shop,'APP_UNINSTALLED',JSON.stringify({id:999})),e=>e.status===403);
   await assert.rejects(recordUninstall(db,shop,'APP_UNINSTALLED',JSON.stringify({id:123456789,myshopify_domain:'other.myshopify.com'})),e=>e.status===403);

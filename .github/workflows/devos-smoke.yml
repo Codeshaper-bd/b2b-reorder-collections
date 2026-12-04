@@ -1,0 +1,31 @@
+name: DevOS credentials dry run
+on:
+  workflow_dispatch:
+  push:
+    branches: [devos/automation-v1]
+    paths: ['.github/workflows/devos-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/devos/automation-v1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check devos/dispatch.mjs && node --test devos/policy.test.mjs
+      - env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          DEVOS_GITHUB_TOKEN: ${{ secrets.DEVOS_GITHUB_TOKEN }}
+        run: node devos/dispatch.mjs dry-run
+      - name: Check Anthropic credential without generating text
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          test -n "$ANTHROPIC_API_KEY"
+          curl --fail --silent --show-error -o /dev/null -H "x-api-key: $ANTHROPIC_API_KEY" -H 'anthropic-version: 2023-06-01' https://api.anthropic.com/v1/models

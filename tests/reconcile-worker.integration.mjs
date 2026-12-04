@@ -24,7 +24,10 @@ test('durable worker claims once, retries and processes later deliveries',async(
   const later=new Date(now.getTime()+10000);
   assert.equal(await processReconciliation(db,active,later),'active');
   await recordUninstall(db,shop,'APP_UNINSTALLED',raw);
-  assert.equal(await processReconciliation(db,active,later),'active');
+  const due=await db.uninstallEvent.findFirstOrThrow({where:{shopId:shop}});
+  assert.equal(due.deliveries,2);
+  assert.equal(due.processedDeliveries,1);
+  assert.equal(await processReconciliation(db,active,new Date(due.nextAttemptAt.getTime()+1)),'active');
   assert.equal((await db.uninstallEvent.findFirst({where:{shopId:shop}})).processedDeliveries,2);
  }finally{await db.session.deleteMany({where:{shop}});await db.shop.deleteMany({where:{id:shop}});await db.$disconnect()}
 });

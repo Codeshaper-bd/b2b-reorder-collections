@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PrismaClient } from '@prisma/client';
-import { processReconciliation } from '../app/modules/tenant/reconcile-worker.server.ts';
+import { processReconciliation, recoverExhausted } from '../app/modules/tenant/reconcile-worker.server.ts';
 import { recordUninstall } from '../app/modules/tenant/uninstall-inbox.server.ts';
 test('durable worker claims once, retries and processes later deliveries',async()=>{
  const url=new URL(process.env.DATABASE_URL);
@@ -14,20 +14,19 @@ test('durable worker claims once, retries and processes later deliveries',async(
   await recordUninstall(db,shop,'APP_UNINSTALLED',raw);
   let calls=0;
   const probe=async()=>{calls++;return {kind:'indeterminate'}};
-  const now=new Date(Date.now()+1000);
-  await Promise.all([processReconciliation(db,probe,now),processReconciliation(db,probe,now)]);
+  await Promise.all([processReconciliation(db,probe),processReconciliation(db,probe)]);
   assert.equal(calls,1);
-  assert.equal(await processReconciliation(db,probe,now),'idle');
+  assert.equal(await processReconciliation(db,probe),'idle');
   const row=await db.uninstallEvent.findFirst({where:{shopId:shop}});
   assert.equal(row.processedDeliveries,0); assert.equal(row.attempts,1);
   const active=async()=>({kind:'active',shopifyShopId:'gid://shopify/Shop/2468',installationId:'gid://shopify/AppInstallation/1'});
-  const later=new Date(now.getTime()+10000);
-  assert.equal(await processReconciliation(db,active,later),'active');
+  await db.uninstallEvent.updateMany({where:{shopId:shop},data:{nextAttemptAt:new Date(0)}});
+  assert.equal(await processReconciliation(db,active),'active');
   await recordUninstall(db,shop,'APP_UNINSTALLED',raw);
   const due=await db.uninstallEvent.findFirstOrThrow({where:{shopId:shop}});
   assert.equal(due.deliveries,2);
   assert.equal(due.processedDeliveries,1);
-  assert.equal(await processReconciliation(db,active,new Date(due.nextAttemptAt.getTime()+1)),'active');
+  assert.equal(await processReconciliation(db,active),'active');
   assert.equal((await db.uninstallEvent.findFirst({where:{shopId:shop}})).processedDeliveries,2);
  }finally{await db.session.deleteMany({where:{shop}});await db.shop.deleteMany({where:{id:shop}});await db.$disconnect()}
 });
@@ -45,11 +44,15 @@ test('lost lease prevents credential deletion and retry budget is bounded',async
   assert.equal(await processReconciliation(db,async()=>{
    await db.uninstallEvent.updateMany({where:{shopId:shop},data:{leaseId:'replacement',leaseUntil:new Date(now.getTime()+120000)}});
    return {kind:'unauthorized'};
-  },now),'lease-lost');
+  }),'lease-lost');
   assert.ok(await db.session.findUnique({where:{id}}));
   await db.uninstallEvent.updateMany({where:{shopId:shop},data:{leaseId:null,leaseUntil:null,attempts:7}});
-  assert.equal(await processReconciliation(db,async()=>({kind:'indeterminate'}),new Date(now.getTime()+1000)),'retry-exhausted');
-  assert.equal(await processReconciliation(db,async()=>{throw Error('must not retry')},new Date(now.getTime()+86400000)),'idle');
-  assert.equal((await db.uninstallEvent.findFirst({where:{shopId:shop}})).attempts,8);
+  assert.equal(await processReconciliation(db,async()=>({kind:'indeterminate'})),'retry-exhausted');
+  assert.equal(await processReconciliation(db,async()=>{throw Error('must not retry')}),'idle');
+  const exhausted=await db.uninstallEvent.findFirstOrThrow({where:{shopId:shop}});
+  assert.equal(exhausted.attempts,8);
+  assert.equal((await recoverExhausted(db,{shopId:shop,digest:exhausted.digest,observedGeneration:exhausted.observedGeneration})).count,1);
+  assert.equal(await processReconciliation(db,async()=>({kind:'unauthorized'})),'expired-credential-removed');
+  assert.equal(await db.session.findUnique({where:{id}}),null);
  }finally{await db.session.deleteMany({where:{shop}});await db.shop.deleteMany({where:{id:shop}});await db.$disconnect()}
 });

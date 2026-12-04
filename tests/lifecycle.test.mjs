@@ -15,9 +15,11 @@ test('verified workspace provisioning is idempotent and malformed domain rejecte
  assert.equal(shops.size,2);
 });
 test('duplicate uninstall cleans only the verified shop sessions',async()=>{
- let rows=[{shop:'a.myshopify.com'},{shop:'a.myshopify.com'},{shop:'b.myshopify.com'}];
- const db={session:{deleteMany:async ({where})=>{rows=rows.filter(s=>s.shop!==where.shop)}}};
- await uninstallWorkspace(db,'a.myshopify.com');
- await uninstallWorkspace(db,'a.myshopify.com');
- assert.deepEqual(rows,[{shop:'b.myshopify.com'}]);
+ const cutoff=new Date('2025-01-02');
+ let rows=[{shop:'a.myshopify.com',updatedAt:new Date('2025-01-01')},{shop:'a.myshopify.com',updatedAt:new Date('2025-01-03')},{shop:'b.myshopify.com',updatedAt:new Date('2025-01-01')}];
+ const db={session:{deleteMany:async ({where})=>{rows=rows.filter(s=>s.shop!==where.shop || s.updatedAt>where.updatedAt.lte)}}};
+ await uninstallWorkspace(db,'a.myshopify.com',cutoff);
+ await uninstallWorkspace(db,'a.myshopify.com',cutoff);
+ assert.deepEqual(rows.map(s=>s.shop),['a.myshopify.com','b.myshopify.com']);
+ await assert.rejects(uninstallWorkspace(db,'a.myshopify.com',new Date('invalid')),e=>e.status===400);
 });

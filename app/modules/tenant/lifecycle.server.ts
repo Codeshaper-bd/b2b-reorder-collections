@@ -19,7 +19,11 @@ export async function provisionWorkspace(db: PrismaClient, shop: string) {
 
 // Called only after Shopify webhook HMAC verification.
 // Do not delete merchant data here; privacy retention/redaction is a separate gate.
-export async function uninstallWorkspace(db: PrismaClient, shop: string) {
+export async function uninstallWorkspace(db: PrismaClient, shop: string, triggeredAt: Date) {
   validateShop(shop);
-  await db.session.deleteMany({ where: { shop } });
+  if (!Number.isFinite(triggeredAt.getTime()) || triggeredAt.getTime() > Date.now()) {
+    throw new Response("Invalid webhook timestamp", { status: 400 });
+  }
+  // Atomic cutoff: preserve sessions written after the uninstall event.
+  await db.session.deleteMany({ where: { shop, updatedAt: { lte: triggeredAt } } });
 }

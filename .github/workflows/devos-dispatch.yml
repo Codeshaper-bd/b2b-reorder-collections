@@ -21,6 +21,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       task: ${{ steps.plan.outputs.task }}
+      page: ${{ steps.plan.outputs.page }}
       attempt: ${{ steps.plan.outputs.attempt }}
       issue: ${{ steps.plan.outputs.issue }}
       contract: ${{ steps.plan.outputs.contract }}
@@ -103,6 +104,15 @@ jobs:
           for line in subprocess.check_output(['git','ls-files','-s']).decode().splitlines():
               assert not line.startswith(('120000 ','160000 ')), 'Symlinks and submodules forbidden'
           PY
+      - name: Revalidate task authorization
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          DEVOS_GITHUB_TOKEN: ${{ secrets.DEVOS_GITHUB_TOKEN }}
+          DEVOS_TASK_PAGE: ${{ needs.plan.outputs.page }}
+          DEVOS_TASK_ID: ${{ needs.plan.outputs.task }}
+          DEVOS_ATTEMPT: ${{ needs.plan.outputs.attempt }}
+          DEVOS_CONTRACT: ${{ needs.plan.outputs.contract }}
+        run: node devos/dispatch.mjs verify-publish
       - name: Publish candidate PR
         env:
           GH_TOKEN: ${{ secrets.DEVOS_GITHUB_TOKEN }}

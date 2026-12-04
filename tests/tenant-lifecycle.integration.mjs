@@ -27,8 +27,12 @@ test('PostgreSQL tenant isolation, session replacement and uninstall',async()=>{
   const renewed=await storage.loadSession('offline_'+a);
   assert.equal(renewed.accessToken,'new');
   assert.equal(renewed.refreshToken,'new-refresh');
-  await uninstallWorkspace(db,a);
-  await uninstallWorkspace(db,a);
+  const old=new Date('2025-01-01');
+  await uninstallWorkspace(db,a,old);
+  assert.equal((await storage.loadSession('offline_'+a)).accessToken,'new');
+  await db.session.update({where:{id:'offline_'+a},data:{updatedAt:old}});
+  await uninstallWorkspace(db,a,old);
+  await uninstallWorkspace(db,a,old);
   assert.equal(await storage.loadSession('offline_'+a),undefined);
   assert.equal((await storage.loadSession('offline_'+b)).accessToken,'other');
   assert.deepEqual(await provisionWorkspace(db,a),x);

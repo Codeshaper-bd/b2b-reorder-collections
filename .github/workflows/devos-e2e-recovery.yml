@@ -1,0 +1,28 @@
+name: DevOS isolated reconciliation recovery
+on:
+  push:
+    branches: [devos/e2e-recovery]
+    paths: ['.github/workflows/devos-e2e-recovery.yml']
+permissions:
+  contents: read
+concurrency:
+  group: devos-e2e-recovery
+  cancel-in-progress: false
+jobs:
+  recover:
+    if: github.ref == 'refs/heads/devos/e2e-recovery' && vars.DEVOS_ENABLED != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check devos/e2e-recovery.mjs && node --test devos/policy.test.mjs
+      - env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          DEVOS_GITHUB_TOKEN: ${{ secrets.DEVOS_GITHUB_TOKEN }}
+          DEVOS_ENABLED: ${{ vars.DEVOS_ENABLED }}
+        run: node devos/e2e-recovery.mjs

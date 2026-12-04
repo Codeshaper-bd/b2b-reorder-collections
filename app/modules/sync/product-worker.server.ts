@@ -8,11 +8,11 @@ type Transport = (query: string, options: { variables: { after: string | null };
 // One bounded page per invocation. No route or scheduler calls this candidate.
 // The caller must independently authenticate the exact tenant and bind the transport
 // to that shop. The response also proves identity before any product writes.
-export async function processProductPage(db: PrismaClient, identity: Identity, send: Transport) {
+export async function processProductPage(db: PrismaClient, identity: Identity, send: Transport, runId?: string) {
   const shop = await db.shop.findUnique({where:{id:identity.shopId},
     select:{domain:true,shopifyShopId:true,installationId:true}});
   if (!shop?.shopifyShopId || shop.installationId!==identity.installationId) throw new Error("identity-mismatch");
-  const lease = await claimProductRun(db,identity);
+  const lease = await claimProductRun(db,identity,runId);
   if (!lease) return "idle";
   const result = await fetchProductPage(send,{
     domain:shop.domain,shopifyShopId:shop.shopifyShopId,installationId:identity.installationId

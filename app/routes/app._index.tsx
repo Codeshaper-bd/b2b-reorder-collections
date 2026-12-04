@@ -19,6 +19,10 @@ export default function Index() {
           Synchronization is not yet configured. Order history and payment schedule data are not available in this workspace yet.
         </PendingData>
       </AdminSection>
+      <AdminSection heading="Product catalog">
+        <s-paragraph>View products stored in your workspace. Catalog synchronization is not yet active.</s-paragraph>
+        <s-link href="/app/products">View products</s-link>
+      </AdminSection>
       <AdminSection heading="Reorder opportunities">
         <PendingData>
           Reorder opportunities will be available after order history synchronization.

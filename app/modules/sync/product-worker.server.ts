@@ -19,8 +19,8 @@ export async function processProductPage(db: PrismaClient, identity: Identity, s
   },lease.cursor);
   if ("page" in result && result.ok && result.page) {
     try {
-      await commitProductPage(db,lease,result.page,result.delayMs);
-      return result.page.done?"completed":"page-committed";
+      const status = await commitProductPage(db,lease,result.page,result.delayMs);
+      return status === "queued" ? "page-committed" : status;
     } catch (error) {
       if (error instanceof Error && error.message==="invalid-delay") {
         return failProductRun(db,lease,"THROTTLED",result.delayMs);

@@ -8,10 +8,10 @@ const auth=await fetch(base+'/admin/oauth/access_token',{method:'POST',redirect:
 if(!auth.ok)throw Error('Shopify authentication HTTP '+auth.status);
 const t=await auth.json();assert(t.access_token,'Missing access token');
 const scopes=(t.scope||'').split(',').map(s=>s.trim()).filter(Boolean);
-const allowed=['read_companies','read_customers','read_orders','read_products','read_draft_orders'];
+const allowed=['read_companies','read_customers','read_orders','read_products','read_draft_orders','read_payment_terms'];
 assert(allowed.every(s=>scopes.includes(s)),'Required scopes missing');
 assert(scopes.every(s=>allowed.includes(s)),'Unexpected granted scopes');
-console.log('Authentication passed; five expected read-only scopes granted');
+console.log('Authentication passed; six expected read-only scopes granted');
 async function query(label,q,variables={}){
  assert(q.trim().startsWith('query '));
  const r=await fetch(base+'/admin/api/2026-10/graphql.json',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json','X-Shopify-Access-Token':t.access_token},body:JSON.stringify({query:q,variables}),signal:AbortSignal.timeout(30000)});

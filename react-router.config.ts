@@ -21,7 +21,9 @@ export function devImportActionOrigins(env: NodeJS.ProcessEnv): string[] {
     return [];
   }
 
-  return [host];
+  // Shopify CLI rewrites the forwarded browser Origin to https://localhost:4040.
+  // React Router sees the internal request as HTTP and matches this exact host and port.
+  return ["localhost:4040"];
 }
 
 export default {

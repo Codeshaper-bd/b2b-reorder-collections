@@ -1,0 +1,21 @@
+name: Isolated scaffold lockfile generation
+on:
+  push:
+    branches: [devos/scaffold-lockfile-validation]
+permissions:
+  contents: read
+jobs:
+  lockfile:
+    if: vars.DEVOS_ENABLED != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - run: |
+          node -e "const fs=require('fs');const z=require('zlib');const s=z.gzipSync(fs.readFileSync('package-lock.json')).toString('base64');for(let i=0;i<s.length;i+=3000)console.log('LOCK_CHUNK:'+s.slice(i,i+3000));"

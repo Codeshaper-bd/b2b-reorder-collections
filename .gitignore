@@ -1,0 +1,14 @@
+node_modules/
+/build/
+/.react-router/
+/.cache/
+/.shopify/
+.env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite-journal
+*.db
+*.db-journal
+*.log
+.DS_Store

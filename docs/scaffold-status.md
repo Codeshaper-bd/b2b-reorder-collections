@@ -1,0 +1,3 @@
+# B2B-005 development snapshot
+
+Manual preparation authorized by owner. Imported official Shopify React Router template files from upstream main (individual file fetches; exact upstream commit not pinned). Removed product mutations, added authenticated read-only placeholder dashboard and static regression tests. No real merchant data, no deployment. Existing app configuration must be linked locally by owner using Shopify CLI. Upstream lockfile was unavailable; generate and review npm lockfile before CI can pass. SQLite template session storage is development-only pending B2B-006 PostgreSQL. Privacy webhooks and tenant isolation remain release gates. DEV-006, B2B-001/002 and independent review remain unresolved.

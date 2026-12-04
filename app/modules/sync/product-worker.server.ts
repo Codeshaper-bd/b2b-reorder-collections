@@ -1,7 +1,9 @@
 import type { PrismaClient } from "@prisma/client";
+import { fetchDirectoryPage } from "../directory/directory-page.mjs";
 import { fetchVariantPage } from "../catalog/variant-page.mjs";
 import { fetchProductPage } from "./product-page.mjs";
 import {
+  claimDirectoryRun, commitDirectoryPage, failDirectoryRun, type DirectoryResource,
   claimProductRun, claimVariantRun, commitProductPage, commitVariantPage, failProductRun, failVariantRun,
 } from "./persistence.server.ts";
 
@@ -65,5 +67,16 @@ export function processProductPage(db: PrismaClient, identity: Identity, send: T
 export function processVariantPage(db: PrismaClient, identity: Identity, send: Transport, runId: string) {
   return processCatalogPage<Parameters<typeof commitVariantPage>[2]>(db, identity, send, {
     claim: claimVariantRun, fetch: fetchVariantPage, commit: commitVariantPage, fail: failVariantRun,
+  }, runId);
+}
+
+export function processDirectoryPage(
+  db: PrismaClient, identity: Identity, send: Transport, resource: DirectoryResource, runId: string,
+) {
+  return processCatalogPage<Parameters<typeof commitDirectoryPage>[3]>(db, identity, send, {
+    claim: (db, identity, target) => claimDirectoryRun(db, identity, resource, target ?? runId),
+    fetch: (send, shop, cursor) => fetchDirectoryPage(send, resource, shop, cursor),
+    commit: (db, lease, page, delay) => commitDirectoryPage(db, lease, resource, page, delay),
+    fail: (db, lease, code, delay) => failDirectoryRun(db, lease, resource, code, delay),
   }, runId);
 }

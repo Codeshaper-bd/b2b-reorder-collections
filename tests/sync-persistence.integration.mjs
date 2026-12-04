@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { recordUninstall } from "../app/modules/tenant/uninstall-inbox.server.ts";
-import { processProductPage, processVariantPage } from "../app/modules/sync/product-worker.server.ts";
-import { enqueueProducts, enqueueVariants, claimProductRun, claimVariantRun, commitProductPage, failProductRun } from "../app/modules/sync/persistence.server.ts";
+import { processDirectoryPage, processProductPage, processVariantPage } from "../app/modules/sync/product-worker.server.ts";
+import { enqueueDirectoryRun, enqueueProducts, enqueueVariants, claimProductRun, claimVariantRun, commitProductPage, failProductRun } from "../app/modules/sync/persistence.server.ts";
 
 const product = (n, title = "Synthetic") => ({ id: "gid://shopify/Product/" + n, title });
 
@@ -220,6 +220,70 @@ test("variant worker resumes by cursor and upserts variant IDs without collapsin
     assert.equal((await getOldVariant()).sku, "NEW");
   } finally {
     await db.shop.deleteMany({ where: { id: { in: [identity.shopId, identity.shopId + "-other"] } } });
+    await db.$disconnect();
+  }
+});
+
+test("directory workers resume independently and bind locations to companies within the same shop", async () => {
+  const url = new URL(process.env.DATABASE_URL);
+  assert.equal(url.pathname, "/b2b_test");
+  assert.ok(["localhost", "127.0.0.1"].includes(url.hostname));
+  const db = new PrismaClient();
+  const shopId = "directory-" + randomUUID();
+  const otherShop = shopId + "-other";
+  const domain = shopId + ".myshopify.com";
+  const shopifyShopId = "gid://shopify/Shop/75";
+  const installationId = "gid://shopify/AppInstallation/28";
+  const identity = { shopId, installationId };
+  const company = { id: "gid://shopify/Company/10", name: "Synthetic company" };
+  const location = { id: "gid://shopify/CompanyLocation/19", name: "Synthetic location", company };
+  const response = (connection, nodes, endCursor = null, installation = installationId) =>
+    Response.json({ data: {
+      shop: { id: shopifyShopId, myshopifyDomain: domain },
+      currentAppInstallation: { id: installation },
+      [connection]: { nodes, pageInfo: { endCursor, hasNextPage: endCursor !== null } },
+    } });
+  try {
+    await db.shop.create({ data: { id: shopId, domain, shopifyShopId, installationId } });
+    await db.shop.create({ data: { id: otherShop, domain: otherShop + ".invalid" } });
+    await db.company.create({ data: { shopId: otherShop, id: company.id, name: "Other tenant" } });
+    const companies = await enqueueDirectoryRun(db, identity, "companies", "directory");
+    const locations = await enqueueDirectoryRun(db, identity, "locations", "directory");
+    assert.notEqual(companies, locations);
+    assert.equal(await processDirectoryPage(db, identity, async () => assert.fail("wrong run"), "locations", companies), "idle");
+    assert.equal(await processDirectoryPage(db, identity, async (query, { variables }) => {
+      assert.match(query, /companies\(first: 25/);
+      assert.equal(variables.after, null);
+      return response("companies", [company], "company-page-1");
+    }, "companies", companies), "page-committed");
+    const resetThrottle = () => db.syncThrottle.update({ where: { shopId }, data: { nextEligibleAt: new Date(0) } });
+    await resetThrottle();
+    assert.equal(await processDirectoryPage(db, identity, async (query, { variables }) => {
+      assert.match(query, /companyLocations\(first: 25/);
+      assert.equal(variables.after, null);
+      return response("companyLocations", [location]);
+    }, "locations", locations), "completed");
+    await resetThrottle();
+    assert.equal(await processDirectoryPage(db, identity, async (_, { variables }) => {
+      assert.equal(variables.after, "company-page-1");
+      return response("companies", [company]);
+    }, "companies", companies), "completed");
+    const stored = await db.companyLocation.findUniqueOrThrow({
+      where: { shopId_id: { shopId, id: location.id } }, include: { company: true },
+    });
+    assert.equal(stored.company.shopId, shopId);
+    assert.equal(stored.company.name, company.name);
+    assert.equal(await db.company.count({ where: { shopId } }), 1);
+    assert.equal(await db.companyLocation.count({ where: { shopId: otherShop } }), 0);
+    assert.equal((await db.company.findUniqueOrThrow({ where: { shopId_id: { shopId: otherShop, id: company.id } } })).name, "Other tenant");
+    await resetThrottle();
+    const foreign = await enqueueDirectoryRun(db, identity, "locations", "foreign");
+    assert.equal(await processDirectoryPage(db, identity, async () =>
+      response("companyLocations", [{ ...location, name: "Foreign change" }], null, "gid://shopify/AppInstallation/99"),
+    "locations", foreign), "blocked");
+    assert.equal((await db.companyLocation.findUniqueOrThrow({ where: { shopId_id: { shopId, id: location.id } } })).name, location.name);
+  } finally {
+    await db.shop.deleteMany({ where: { id: { in: [shopId, otherShop] } } });
     await db.$disconnect();
   }
 });

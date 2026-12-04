@@ -36,3 +36,10 @@ CREATE TABLE "SyncCheckpoint" (
   CONSTRAINT "SyncCheckpoint_pkey" PRIMARY KEY ("shopId","runId"),
   CONSTRAINT "SyncCheckpoint_run_fkey" FOREIGN KEY ("shopId","runId") REFERENCES "SyncRun"("shopId","id") ON DELETE CASCADE ON UPDATE CASCADE
 );
+
+CREATE TABLE "SyncThrottle" (
+  "shopId" TEXT NOT NULL,
+  "nextEligibleAt" TIMESTAMP(3) NOT NULL,
+  CONSTRAINT "SyncThrottle_pkey" PRIMARY KEY ("shopId"),
+  CONSTRAINT "SyncThrottle_shopId_fkey" FOREIGN KEY ("shopId") REFERENCES "Shop"("id") ON DELETE CASCADE ON UPDATE CASCADE
+);

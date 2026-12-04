@@ -1,0 +1,29 @@
+name: DevOS CI
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  devos-ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check devos/dispatch.mjs && node --test devos/policy.test.mjs
+      - name: App checks when scaffolded
+        run: |
+          if test -f package.json; then
+            npm ci --ignore-scripts
+            npm run lint
+            npm run typecheck
+            npm test
+            npm run build
+          fi

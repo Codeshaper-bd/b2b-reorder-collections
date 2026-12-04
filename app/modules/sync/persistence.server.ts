@@ -7,8 +7,12 @@ type Lease = Identity & { runId: string; leaseId: string; cursor: string | null 
 type CatalogPage<Item> = { items: Item[]; cursor: string | null; done: boolean };
 type ProductPage = CatalogPage<{ id: string; title: string }>;
 type VariantPage = CatalogPage<{ id: string; productId: string; productTitle: string; sku: string | null }>;
-type Resource = "products" | "variants";
-const queryVersion = { products: "products-v1", variants: "variants-v2" } as const;
+export type DirectoryResource = "companies" | "locations";
+type DirectoryPage = CatalogPage<{ id: string; name: string; companyId?: string; companyName?: string }>;
+type Resource = "products" | "variants" | DirectoryResource;
+const queryVersion = {
+  products: "products-v1", variants: "variants-v2", companies: "companies-v1", locations: "locations-v1",
+} as const;
 const MAX_ATTEMPTS = 5;
 const MAX_PAGES = 1000;
 const MAX_DELAY_MS = 86_400_000;
@@ -64,6 +68,10 @@ export function enqueueVariants(db: PrismaClient, identity: Identity, key: strin
   return enqueueCatalogRun(db, identity, key, "variants");
 }
 
+export function enqueueDirectoryRun(db: PrismaClient, identity: Identity, resource: DirectoryResource, key: string) {
+  return enqueueCatalogRun(db, identity, key, resource);
+}
+
 async function claimCatalogRun(db: PrismaClient, identity: Identity, resource: Resource, runId?: string): Promise<Lease | null> {
   return db.$transaction(async tx => {
     const now = await lockIdentity(tx, identity);
@@ -94,6 +102,10 @@ export function claimProductRun(db: PrismaClient, identity: Identity, runId?: st
 
 export function claimVariantRun(db: PrismaClient, identity: Identity, runId?: string) {
   return claimCatalogRun(db, identity, "variants", runId);
+}
+
+export function claimDirectoryRun(db: PrismaClient, identity: Identity, resource: DirectoryResource, runId: string) {
+  return claimCatalogRun(db, identity, resource, runId);
 }
 
 async function fenced(tx: Tx, lease: Lease, resource: Resource) {
@@ -199,6 +211,46 @@ export async function commitVariantPage(db: PrismaClient, lease: Lease, page: Va
   });
 }
 
+export async function commitDirectoryPage(
+  db: PrismaClient, lease: Lease, resource: DirectoryResource, page: DirectoryPage, delayMs = 0,
+) {
+  validatePage(page, delayMs);
+  const shopId = lease.shopId;
+  const seen = new Set<string>();
+  const companies = new Map<string, string>();
+  const locations: { id: string; name: string; companyId: string }[] = [];
+  for (const item of page.items) {
+    if (!item || !validCatalogText(item.name) || typeof item.id !== "string" ||
+        item.id.length > 128 || seen.has(item.id)) throw new Error("invalid-row");
+    seen.add(item.id);
+    if (resource === "companies") {
+      if (!/^gid:\/\/shopify\/Company\/\d+$/.test(item.id)) throw new Error("invalid-row");
+      companies.set(item.id, item.name);
+      continue;
+    }
+    const { id, name, companyId, companyName } = item;
+    if (!/^gid:\/\/shopify\/CompanyLocation\/\d+$/.test(id) ||
+        typeof companyId !== "string" || companyId.length > 128 ||
+        !/^gid:\/\/shopify\/Company\/\d+$/.test(companyId) || !validCatalogText(companyName) ||
+        (companies.has(companyId) && companies.get(companyId) !== companyName)) throw new Error("invalid-row");
+    companies.set(companyId, companyName);
+    locations.push({ id, name, companyId });
+  }
+
+  return commitCatalogPage(db, lease, resource, page, delayMs, async tx => {
+    for (const [id, name] of companies) {
+      await tx.company.upsert({
+        where: { shopId_id: { shopId, id } }, create: { shopId, id, name }, update: { name },
+      });
+    }
+    for (const { id, name, companyId } of locations) {
+      await tx.companyLocation.upsert({
+        where: { shopId_id: { shopId, id } }, create: { shopId, id, name, companyId }, update: { name, companyId },
+      });
+    }
+  });
+}
+
 type FailureCode = "THROTTLED" | "NETWORK" | "SERVER" | "INVALID_PAGE" | "PERMISSION" | "AUTH";
 async function failCatalogRun(db: PrismaClient, lease: Lease, resource: Resource, code: FailureCode, retryAfterMs: number) {
   if (!["THROTTLED","NETWORK","SERVER","INVALID_PAGE","PERMISSION","AUTH"].includes(code)) throw new Error("invalid-error-code");
@@ -222,4 +274,10 @@ export function failProductRun(db: PrismaClient, lease: Lease, code: FailureCode
 
 export function failVariantRun(db: PrismaClient, lease: Lease, code: FailureCode, retryAfterMs=0) {
   return failCatalogRun(db, lease, "variants", code, retryAfterMs);
+}
+
+export function failDirectoryRun(
+  db: PrismaClient, lease: Lease, resource: DirectoryResource, code: FailureCode, retryAfterMs = 0,
+) {
+  return failCatalogRun(db, lease, resource, code, retryAfterMs);
 }

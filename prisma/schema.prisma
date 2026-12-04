@@ -38,6 +38,9 @@ model Shop {
   id String @id
   domain String @unique
   createdAt DateTime @default(now())
+  shopifyShopId String? @unique
+  installationId String?
+  uninstallEvents UninstallEvent[]
   companies Company[]
   products Product[]
 }
@@ -115,4 +118,13 @@ model PaymentSchedule {
   order Order @relation(fields: [shopId, orderId], references: [shopId, id], onDelete: Cascade)
   @@id([shopId, id])
   @@index([shopId, dueAt])
+}
+
+model UninstallEvent {
+  shopId String
+  digest String
+  installationId String?
+  receivedAt DateTime @default(now())
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  @@id([shopId, digest])
 }

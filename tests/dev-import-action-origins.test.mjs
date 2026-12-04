@@ -1,0 +1,36 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { devImportActionOrigins } from "../react-router.config.ts";
+
+const host = "synthetic-codespace-4040.app.github.dev";
+const env = {
+  NODE_ENV: "development",
+  CODESPACES: "true",
+  B2B_DEV_PRODUCT_IMPORT: "1",
+  CODESPACE_NAME: "synthetic-codespace",
+  GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN: "app.github.dev",
+  SHOPIFY_APP_URL: `https://${host}`,
+};
+
+test("only the current opt-in Codespaces Shopify preview host is accepted", () => {
+  assert.deepEqual(devImportActionOrigins(env), [host]);
+  assert.deepEqual(devImportActionOrigins({
+    ...env, SHOPIFY_APP_URL: undefined, HOST: `https://${host}/`,
+  }), [host]);
+
+  for (const override of [
+    { NODE_ENV: "production" },
+    { CODESPACES: undefined },
+    { B2B_DEV_PRODUCT_IMPORT: "0" },
+    { CODESPACE_NAME: "*" },
+    { CODESPACE_NAME: "foreign-codespace" },
+    { GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN: "example.com" },
+    { SHOPIFY_APP_URL: `http://${host}` },
+    { SHOPIFY_APP_URL: `https://${host}:444` },
+    { SHOPIFY_APP_URL: `https://${host}/other` },
+    { SHOPIFY_APP_URL: `https://${host}.example.com` },
+    { SHOPIFY_APP_URL: undefined },
+  ]) {
+    assert.deepEqual(devImportActionOrigins({ ...env, ...override }), [], JSON.stringify(override));
+  }
+});

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import {selectTask,mergeEligible} from './policy.mjs';
 const cfg=JSON.parse(fs.readFileSync(new URL('./config.json',import.meta.url)));
 const mode=process.argv[2]||'dry-run';
-const live=mode==='live'&&process.env.DEVOS_ENABLED==='true';
+const live=['live','block-runner'].includes(mode)&&process.env.DEVOS_ENABLED==='true';
 const nt=process.env.NOTION_TOKEN, gt=process.env.DEVOS_GITHUB_TOKEN;
 if(!nt||!gt)throw Error('Missing integration secrets');
 if(process.env.GITHUB_REPOSITORY!==cfg.repository)throw Error('Unexpected repository');
@@ -41,6 +41,13 @@ async function reconcile(all){for(const t of all.filter(scoped)){if(!['Queued','
  if(process.env.DEVOS_AUTO_MERGE==='true'&&pr.labels.some(l=>l.name==='devos-auto-merge')&&pr.mergeable===true&&checkData.total_count===checks.length){
  const branch=await g('branches/main');const repository=await g('');if(!branch.protected||repository.allow_auto_merge!==true)continue;const files=await pages('pulls/'+pr.number+'/files');const fresh=decode(await n('pages/'+t.page));if(fresh.status==='PR review'&&mergeEligible(fresh,files,checks,reviews,pr.head.sha,true)){const result=await g('pulls/'+pr.number+'/merge','PUT',{sha:pr.head.sha,merge_method:'squash'});if(!result.merged)throw Error('Merge rejected');}}
  }}
+if(mode==='block-runner'){
+ if(!live)throw Error('Write disabled');
+ const t=decode(await n('pages/'+process.env.DEVOS_TASK_PAGE));
+ if(!scoped(t)||t.id!==process.env.DEVOS_TASK_ID||t.status!=='In progress'||t.attempts!==Number(process.env.DEVOS_ATTEMPT))throw Error('Task identity or state changed');
+ await update(t,{Status:{status:{name:'Blocked'}},Approved:{checkbox:false},'Execution Log':rt('Claude runner did not succeed. Possible quota, authentication, timeout or execution failure. Inspect run '+process.env.GITHUB_RUN_ID+'; no API fallback. Owner must verify reset/credentials and explicitly approve retry.')});
+ console.log('Runner failure blocked; approval cleared');process.exit(0);
+}
 if(mode==='verify-publish'){
  const t=decode(await n('pages/'+process.env.DEVOS_TASK_PAGE));
  if(!scoped(t)||t.id!==process.env.DEVOS_TASK_ID||t.status!=='In progress'||!t.approved||t.attempts!==Number(process.env.DEVOS_ATTEMPT))throw Error('Task authorization changed; publication blocked');

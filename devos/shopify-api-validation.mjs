@@ -9,7 +9,7 @@ if(!auth.ok)throw Error('Shopify authentication HTTP '+auth.status);
 const t=await auth.json();assert(t.access_token,'Missing access token');
 const scopes=(t.scope||'').split(',').map(s=>s.trim()).filter(Boolean);
 const allowed=['read_companies','read_customers','read_orders','read_products','read_draft_orders','read_payment_terms'];
-assert(allowed.every(s=>scopes.includes(s)),'Required scopes missing');
+assert(allowed.every(s=>scopes.includes(s)),'Required scopes missing: '+allowed.filter(s=>!scopes.includes(s)).join(','));
 assert(scopes.every(s=>allowed.includes(s)),'Unexpected granted scopes');
 console.log('Authentication passed; six expected read-only scopes granted');
 async function query(label,q,variables={}){

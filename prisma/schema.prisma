@@ -9,8 +9,8 @@ generator client {
 // enough when changing adapters.
 // See https://www.prisma.io/docs/orm/reference/prisma-schema-reference#string for more information
 datasource db {
-  provider = "sqlite"
-  url      = "file:dev.sqlite"
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
 }
 
 model Session {
@@ -31,4 +31,87 @@ model Session {
   emailVerified Boolean?  @default(false)
   refreshToken        String?
   refreshTokenExpires DateTime?
+}
+
+model Shop {
+  id String @id
+  domain String @unique
+  createdAt DateTime @default(now())
+  companies Company[]
+  products Product[]
+}
+model Company {
+  shopId String
+  id String
+  name String
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  locations CompanyLocation[]
+  @@id([shopId, id])
+}
+model CompanyLocation {
+  shopId String
+  id String
+  companyId String
+  name String
+  company Company @relation(fields: [shopId, companyId], references: [shopId, id], onDelete: Cascade)
+  orders Order[]
+  @@id([shopId, id])
+  @@index([shopId, companyId])
+}
+model Product {
+  shopId String
+  id String
+  title String
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  variants ProductVariant[]
+  @@id([shopId, id])
+}
+model ProductVariant {
+  shopId String
+  id String
+  productId String
+  sku String?
+  product Product @relation(fields: [shopId, productId], references: [shopId, id], onDelete: Cascade)
+  @@id([shopId, id])
+  @@index([shopId, sku])
+}
+model Order {
+  shopId String
+  id String
+  locationId String
+  name String
+  orderedAt DateTime
+  financialStatus String
+  currency String @db.VarChar(3)
+  total Decimal @db.Decimal(20, 4)
+  outstanding Decimal @db.Decimal(20, 4)
+  location CompanyLocation @relation(fields: [shopId, locationId], references: [shopId, id], onDelete: Restrict)
+  items OrderItem[]
+  schedules PaymentSchedule[]
+  @@id([shopId, id])
+  @@index([shopId, orderedAt])
+  @@index([shopId, locationId])
+}
+model OrderItem {
+  shopId String
+  id String
+  orderId String
+  variantId String?
+  sku String?
+  quantity Int
+  order Order @relation(fields: [shopId, orderId], references: [shopId, id], onDelete: Cascade)
+  @@id([shopId, id])
+  @@index([shopId, orderId])
+}
+model PaymentSchedule {
+  shopId String
+  id String
+  orderId String
+  dueAt DateTime?
+  completedAt DateTime?
+  amount Decimal @db.Decimal(20, 4)
+  currency String @db.VarChar(3)
+  order Order @relation(fields: [shopId, orderId], references: [shopId, id], onDelete: Cascade)
+  @@id([shopId, id])
+  @@index([shopId, dueAt])
 }

@@ -13,14 +13,21 @@ export async function reconcileCredential(
   probe: (accessToken: string) => Promise<InstallationObservation>,
   now = new Date(),
   fence?: (tx: Prisma.TransactionClient) => Promise<boolean>,
+  complete?: (tx: Prisma.TransactionClient, outcome: string) => Promise<void>,
 ) {
   const tenant = await db.shop.findUnique({ where: { domain: shop } });
-  if (!tenant?.shopifyShopId || !tenant.installationId) return "unbound";
+  const finishEarly = (outcome: string) => db.$transaction(async tx => {
+    if (fence && !(await fence(tx))) return "lease-lost";
+    await complete?.(tx, outcome);
+    return outcome;
+  });
+  if (!tenant?.shopifyShopId || !tenant.installationId) return finishEarly("unbound");
   const credential = await db.session.findUnique({where:{id:"offline_"+shop}});
-  if (!credential || credential.shop !== shop || credential.isOnline) return "no-credential";
+  if (!credential || credential.shop !== shop || credential.isOnline) return finishEarly("no-credential");
   const result = await probe(credential.accessToken);
   return db.$transaction(async tx => {
   if (fence && !(await fence(tx))) return "lease-lost";
+  const apply = async () => {
   if (result.kind === "active") {
     if (result.shopifyShopId !== tenant.shopifyShopId) return "identity-conflict";
     // Never overwrite a concurrent generation change using an older observation.
@@ -38,5 +45,9 @@ export async function reconcileCredential(
     expires:credential.expires,refreshTokenExpires:credential.refreshTokenExpires,
   }});
   return removed.count ? "expired-credential-removed" : "changed";
+  };
+  const outcome = await apply();
+  await complete?.(tx, outcome);
+  return outcome;
   });
 }

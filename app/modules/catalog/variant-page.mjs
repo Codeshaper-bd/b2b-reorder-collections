@@ -1,3 +1,5 @@
+import { fetchCatalogPage } from "../sync/catalog-transport.mjs";
+
 // Read-only query/normalizer for the future reviewed sync transport. No API calls or writes here.
 export const VARIANT_QUERY = "query CatalogVariantPage($after: String) {\n  shop { id myshopifyDomain }\n  currentAppInstallation { id }\n  productVariants(first: 25, after: $after, sortKey: ID) {\n    nodes { id sku product { id title } }\n    pageInfo { hasNextPage endCursor }\n  }\n}";
 function obj(v){return v!==null&&typeof v==="object"&&!Array.isArray(v)?v:null;}
@@ -25,4 +27,8 @@ export function parseVariantPage(raw,expected,previousCursor){
   items.push({id:node.id,productId:product.id,productTitle:product.title,sku:node.sku});
  }
  return {ok:true,page:{items,cursor,done}};
+}
+
+export function fetchVariantPage(send, expected, cursor) {
+  return fetchCatalogPage(send, VARIANT_QUERY, parseVariantPage, expected, cursor);
 }

@@ -50,7 +50,7 @@ test("variant listing preserves duplicate SKUs and binds tenant scope", async ()
   };
   const repo = await scopedRepository(db,"fixture.myshopify.com");
   assert.deepEqual(await repo.listVariantsPage(1),{variants,hasPreviousPage:false,hasNextPage:false,limitReached:false});
-  assert.deepEqual(calls,[{where:{shopId:"tenant-a"},select:{id:true,sku:true,product:{select:{id:true,title:true}}},orderBy:{id:"asc"},skip:0,take:51}]);
+  assert.deepEqual(calls,[{where:{shopId:"tenant-a",missingFromCatalog:false},select:{id:true,sku:true,product:{select:{id:true,title:true}}},orderBy:{id:"asc"},skip:0,take:51}]);
   await assert.rejects(repo.listVariantsPage(1001),e=>e.status===400);
   await assert.rejects(scopedRepository(db,"foreign.myshopify.com"),e=>e.status===403);
   assert.equal(calls.length,1);

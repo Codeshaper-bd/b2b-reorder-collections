@@ -5,17 +5,24 @@ import { probeInstallation } from "./shopify-probe.server.ts";
 
 export const MAX_ATTEMPTS = 8;
 async function databaseTime(db: Prisma.TransactionClient): Promise<Date> {
-  const [row] = await db.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp()::timestamp AS now`;
+  const [row] = await db.$queryRaw<{ now: Date }[]>`SELECT (clock_timestamp() AT TIME ZONE 'UTC') AS now`;
   return row.now;
 }
 
 // Manual, tenant-specific recovery. Caller must be an authorized operator.
 // No scheduler or public route is enabled.
-export async function recoverExhausted(db: PrismaClient, key: {shopId:string;digest:string;observedGeneration:string}) {
-  const now = await databaseTime(db);
-  return db.uninstallEvent.updateMany({
+export async function recoverExhausted(db: PrismaClient, key: {shopId:string;digest:string;observedGeneration:string}, authorize: (shopId:string) => Promise<string | null>) {
+  // Authorization must be provided by a trusted server-side operator boundary.
+  const actor = await authorize(key.shopId);
+  if (!actor || !actor.trim()) throw new Response("Recovery forbidden", {status:403});
+  return db.$transaction(async tx => {
+  const now = await databaseTime(tx);
+  const result = await tx.uninstallEvent.updateMany({
     where:{...key, attempts:{gte:MAX_ATTEMPTS}, processedDeliveries:{lt:db.uninstallEvent.fields.deliveries}, OR:[{leaseUntil:null},{leaseUntil:{lte:now}}]},
     data:{attempts:0,leaseId:null,leaseUntil:null,nextAttemptAt:now,outcome:"manual-recovery"},
+  });
+  if (result.count) await tx.recoveryAudit.create({data:{shopId:key.shopId,digest:key.digest,observedGeneration:key.observedGeneration,actor,createdAt:now}});
+  return result;
   });
 }
 

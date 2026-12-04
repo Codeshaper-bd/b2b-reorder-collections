@@ -14,14 +14,14 @@ export async function recordUninstall(db: PrismaClient, shop: string, topic: str
       (payload.myshopify_domain != null && payload.myshopify_domain !== shop)) {
     throw new Response("Invalid signed identity", { status: 403 });
   }
-  const tenant = await db.shop.findUnique({ where: { domain: shop },
-    select: { id: true, shopifyShopId: true, installationId: true } });
-  if (!tenant || tenant.shopifyShopId !== "gid://shopify/Shop/" + id) {
-    throw new Response("Unbound signed identity", { status: 403 });
-  }
   const digest = createHash("sha256").update(raw).digest("hex");
-  const observedGeneration = tenant.installationId ?? "unknown";
   await db.$transaction(async tx => {
+    // Share the shop lock with sync commits and reconciliation completion.
+    const [tenant] = await tx.$queryRaw<{id:string;shopifyShopId:string|null;installationId:string|null}[]>`SELECT "id", "shopifyShopId", "installationId" FROM "Shop" WHERE "domain" = ${shop} FOR UPDATE`;
+    if (!tenant || tenant.shopifyShopId !== "gid://shopify/Shop/" + id) {
+      throw new Response("Unbound signed identity", { status: 403 });
+    }
+    const observedGeneration = tenant.installationId ?? "unknown";
     await tx.uninstallEvent.createMany({ data: [{shopId: tenant.id, digest, installationId: tenant.installationId, observedGeneration, deliveries: 0}], skipDuplicates: true });
     await tx.uninstallEvent.update({where: {shopId_digest_observedGeneration: {shopId: tenant.id, digest, observedGeneration}}, data: {deliveries: {increment: 1}, lastReceivedAt: new Date()}});
   });

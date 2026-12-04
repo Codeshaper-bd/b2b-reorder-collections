@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
+import { recordUninstall } from "../app/modules/tenant/uninstall-inbox.server.ts";
 import { processProductPage } from "../app/modules/sync/product-worker.server.ts";
 import { enqueueProducts, claimProductRun, commitProductPage, failProductRun } from "../app/modules/sync/persistence.server.ts";
 
@@ -120,6 +121,32 @@ test("bounded worker commits only a verified Shopify product page", async () => 
     }}),{status:200});
     assert.equal(await processProductPage(db,identity,foreign),"blocked");
     assert.equal(await db.product.count({where:{shopId:identity.shopId}}),1);
+  } finally {
+    await db.shop.deleteMany({where:{id:identity.shopId}});
+    await db.$disconnect();
+  }
+});
+
+test("a targeted manual run cannot claim another job or commit after uninstall delivery", async () => {
+  const url = new URL(process.env.DATABASE_URL);
+  assert.equal(url.pathname,"/b2b_test");
+  assert.ok(["localhost","127.0.0.1"].includes(url.hostname));
+  const db = new PrismaClient();
+  const suffix = randomUUID();
+  const domain = "interlock-"+suffix+".myshopify.com";
+  const identity = {shopId:"interlock-"+suffix,installationId:"gid://shopify/AppInstallation/1"};
+  const shopifyShopId = "gid://shopify/Shop/789123";
+  try {
+    await db.shop.create({data:{id:identity.shopId,domain,shopifyShopId,installationId:identity.installationId}});
+    const otherId = await enqueueProducts(db,identity,"unrelated");
+    const targetId = await enqueueProducts(db,identity,"manual");
+    const lease = await claimProductRun(db,identity,targetId);
+    assert.equal(lease.runId,targetId);
+    assert.equal((await db.syncRun.findUniqueOrThrow({where:{shopId_id:{shopId:identity.shopId,id:otherId}}})).status,"queued");
+    await recordUninstall(db,domain,"APP_UNINSTALLED",JSON.stringify({id:789123,myshopify_domain:domain}));
+    await assert.rejects(commitProductPage(db,lease,{items:[product(9)],cursor:null,done:true}),/lifecycle-pending/);
+    assert.equal(await db.product.count({where:{shopId:identity.shopId}}),0);
+    assert.equal((await db.syncCheckpoint.findUniqueOrThrow({where:{shopId_runId:{shopId:identity.shopId,runId:targetId}}})).completed,false);
   } finally {
     await db.shop.deleteMany({where:{id:identity.shopId}});
     await db.$disconnect();

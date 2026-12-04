@@ -1,21 +1,25 @@
-import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
-import { useLoaderData, useNavigation, useSearchParams } from "react-router";
+import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "react-router";
+import { useFetcher, useLoaderData, useNavigation, useSearchParams } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
-import { authenticateTenant } from "../modules/tenant/auth.server";
+import { authenticateTenantContext } from "../modules/tenant/auth.server";
+import { devImportStatus, runDevProductImport } from "../modules/sync/dev-product-import.server";
 import { AdminPage, AdminSection } from "../components/native-admin";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  const repository = await authenticateTenant(request);
+  const context = await authenticateTenantContext(request);
   const raw = new URL(request.url).searchParams.get("page") ?? "1";
   if (!/^[1-9]\d{0,3}$/.test(raw)) throw new Response("Invalid page", { status: 400 });
   const page = Number(raw);
-  return { page, ...await repository.listProductsPage(page) };
+  return { page, ...await context.repository.listProductsPage(page), devImport:await devImportStatus(context) };
 };
 
+export const action = ({request}: ActionFunctionArgs) => runDevProductImport(request);
+
 export default function Products() {
-  const { products, page, hasPreviousPage, hasNextPage, limitReached } = useLoaderData<typeof loader>();
+  const { products, page, hasPreviousPage, hasNextPage, limitReached, devImport } = useLoaderData<typeof loader>();
   const [params, setParams] = useSearchParams();
   const navigation = useNavigation();
+  const importer = useFetcher<typeof action>();
   function goTo(next: number) {
     const query = new URLSearchParams(params);
     query.set("page", String(next));
@@ -24,6 +28,17 @@ export default function Products() {
 
   return (
     <AdminPage heading="Product catalog">
+      {devImport && <AdminSection heading="Development product import">
+        <s-paragraph>Manual development-store import. Only product IDs and titles are written to the workspace. No Shopify changes.</s-paragraph>
+        <s-paragraph>Status: {devImport.status}. Pages committed: {devImport.pageCount}.</s-paragraph>
+        <s-button variant="primary" loading={importer.state !== "idle"}
+          disabled={importer.state !== "idle" || ["completed","blocked","exhausted","cancelled"].includes(devImport.status)}
+          onClick={() => importer.submit({intent:"import-product-page"},{method:"post"})}>
+          {devImport.status === "not-started" ? "Import products" : "Import next page"}
+        </s-button>
+        {importer.data && <s-paragraph>Last request: {importer.data.outcome}.</s-paragraph>}
+        <s-paragraph>One page per click. A retry may require waiting for the API throttle. This first import cannot be restarted after completion.</s-paragraph>
+      </AdminSection>}
       <AdminSection heading="Catalog snapshot">
         <s-paragraph>Products stored in this workspace. This is not a live Shopify catalog. SKU and inventory synchronization are not yet available.</s-paragraph>
         {products.length > 0 ? (

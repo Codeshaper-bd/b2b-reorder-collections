@@ -44,7 +44,10 @@ export async function processReconciliation(db: PrismaClient, probe = probeInsta
   if (!claimed.count) return "contended";
   let finalOutcome = "lease-lost";
   const fence = async (tx: Prisma.TransactionClient) => {
-    // Acquire row lock first, then check database time after any lock wait.
+    // Consistent shop-then-inbox lock order with sync commits and webhook delivery.
+    const shops = await tx.$queryRaw<{id:string}[]>`SELECT "id" FROM "Shop" WHERE "id" = ${key.shopId} FOR UPDATE`;
+    if (!shops.length) return false;
+    // Check database time after both lock waits.
     const held = await tx.uninstallEvent.updateMany({where:{...key,leaseId},data:{leaseId}});
     if (!held.count) return false;
     const current = await tx.uninstallEvent.findUniqueOrThrow({where:{shopId_digest_observedGeneration:key}});

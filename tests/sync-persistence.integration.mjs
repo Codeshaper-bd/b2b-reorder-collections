@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
+import { processProductPage } from "../app/modules/sync/product-worker.server.ts";
 import { enqueueProducts, claimProductRun, commitProductPage, failProductRun } from "../app/modules/sync/persistence.server.ts";
 
 const product = (n, title = "Synthetic") => ({ id: "gid://shopify/Product/" + n, title });
@@ -72,6 +73,45 @@ test("PostgreSQL queue persists checkpoints, deduplicates and fences tenants", a
     assert.equal(await rows(a),3);
   } finally {
     await db.shop.deleteMany({where:{id:{in:[a.shopId,b.shopId]}}});
+    await db.$disconnect();
+  }
+});
+
+test("bounded worker commits only a verified Shopify product page", async () => {
+  const url = new URL(process.env.DATABASE_URL);
+  assert.equal(url.pathname, "/b2b_test");
+  assert.ok(["localhost", "127.0.0.1"].includes(url.hostname));
+  const db = new PrismaClient();
+  const suffix = randomUUID();
+  const identity = {shopId:"worker-"+suffix,installationId:"gid://shopify/AppInstallation/201"};
+  const domain = "worker-"+suffix+".myshopify.com";
+  const shopifyShopId = "gid://shopify/Shop/"+BigInt("0x"+suffix.replace(/-/g,"")).toString();
+  try {
+    await db.shop.create({data:{id:identity.shopId,domain,shopifyShopId,installationId:identity.installationId}});
+    const runId = await enqueueProducts(db,identity,"initial");
+    const send = async (query, options) => {
+      assert.match(query,/products\(first: 25/);
+      assert.equal(options.variables.after,null);
+      return new Response(JSON.stringify({data:{
+        shop:{id:shopifyShopId,myshopifyDomain:domain},
+        currentAppInstallation:{id:identity.installationId},
+        products:{nodes:[product(1)],pageInfo:{hasNextPage:false,endCursor:"last"}}
+      }}),{status:200});
+    };
+    assert.equal(await processProductPage(db,identity,send),"completed");
+    assert.equal(await db.product.count({where:{shopId:identity.shopId}}),1);
+    assert.equal((await db.syncRun.findUniqueOrThrow({where:{shopId_id:{shopId:identity.shopId,id:runId}}})).status,"completed");
+    await db.syncThrottle.update({where:{shopId:identity.shopId},data:{nextEligibleAt:new Date(0)}});
+    await enqueueProducts(db,identity,"foreign");
+    const foreign = async () => new Response(JSON.stringify({data:{
+      shop:{id:shopifyShopId,myshopifyDomain:"foreign.myshopify.com"},
+      currentAppInstallation:{id:identity.installationId},
+      products:{nodes:[product(2)],pageInfo:{hasNextPage:false,endCursor:null}}
+    }}),{status:200});
+    assert.equal(await processProductPage(db,identity,foreign),"blocked");
+    assert.equal(await db.product.count({where:{shopId:identity.shopId}}),1);
+  } finally {
+    await db.shop.deleteMany({where:{id:identity.shopId}});
     await db.$disconnect();
   }
 });

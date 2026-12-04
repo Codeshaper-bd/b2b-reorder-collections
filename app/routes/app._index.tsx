@@ -1,6 +1,7 @@
 import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
 import { authenticateTenant } from "../modules/tenant/auth.server";
 import { boundary } from "@shopify/shopify-app-react-router/server";
+import { AdminPage, AdminSection, PendingData } from "../components/native-admin";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   await authenticateTenant(request);
@@ -9,17 +10,26 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 
 export default function Index() {
   return (
-    <s-page heading="B2B Reorder & Collections">
-      <s-section heading="Workspace overview">
-        <s-paragraph>Connected merchant workspace. Data synchronization is not yet configured.</s-paragraph>
-      </s-section>
-      <s-section heading="Reorder opportunities">
-        <s-paragraph>Available after order history synchronization.</s-paragraph>
-      </s-section>
-      <s-section heading="Outstanding invoices">
-        <s-paragraph>Available after payment schedule synchronization.</s-paragraph>
-      </s-section>
-    </s-page>
+    <AdminPage heading="B2B Reorder & Collections">
+      <AdminSection heading="Workspace overview">
+        <s-paragraph>Your merchant workspace is connected.</s-paragraph>
+      </AdminSection>
+      <AdminSection heading="Data synchronization">
+        <PendingData>
+          Synchronization is not yet configured. Order history and payment schedule data are not available in this workspace yet.
+        </PendingData>
+      </AdminSection>
+      <AdminSection heading="Reorder opportunities">
+        <PendingData>
+          Reorder opportunities will be available after order history synchronization.
+        </PendingData>
+      </AdminSection>
+      <AdminSection heading="Outstanding invoices">
+        <PendingData>
+          Invoice information will be available after payment schedule synchronization. Outstanding balances have not been calculated.
+        </PendingData>
+      </AdminSection>
+    </AdminPage>
   );
 }
 

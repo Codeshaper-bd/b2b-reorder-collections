@@ -23,6 +23,10 @@ export default function Index() {
         <s-paragraph>View products stored in your workspace. Catalog synchronization is not yet active.</s-paragraph>
         <s-link href="/app/products">View products</s-link>
       </AdminSection>
+      <AdminSection heading="B2B companies">
+        <s-paragraph>View company and location records stored in your workspace.</s-paragraph>
+        <s-link href="/app/companies">View companies and locations</s-link>
+      </AdminSection>
       <AdminSection heading="Reorder opportunities">
         <PendingData>
           Reorder opportunities will be available after order history synchronization.

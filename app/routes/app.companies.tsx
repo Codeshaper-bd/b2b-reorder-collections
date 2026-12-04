@@ -1,0 +1,71 @@
+import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
+import { useLoaderData, useNavigation, useSearchParams } from "react-router";
+import { boundary } from "@shopify/shopify-app-react-router/server";
+import { authenticateTenant } from "../modules/tenant/auth.server";
+import { AdminPage, AdminSection } from "../components/native-admin";
+
+export const loader = async ({ request }: LoaderFunctionArgs) => {
+  const repository = await authenticateTenant(request);
+  const query = new URL(request.url).searchParams;
+  const raw = query.get("page") ?? "1";
+  const view = query.get("view") ?? "companies";
+  if (!/^[1-9]\d{0,3}$/.test(raw) || (view !== "companies" && view !== "locations"))
+    throw new Response("Invalid directory query", { status: 400 });
+  const page = Number(raw);
+  return { page, view, ...await repository.listCompanyDirectory(page, view) };
+};
+
+export default function Companies() {
+  const { rows, page, view, hasPreviousPage, hasNextPage, limitReached } = useLoaderData<typeof loader>();
+  const [params, setParams] = useSearchParams();
+  const navigation = useNavigation();
+  const locations = view === "locations";
+  function goTo(next: number, nextView = view) {
+    const query = new URLSearchParams(params);
+    query.set("page", String(next));
+    query.set("view", nextView);
+    setParams(query);
+  }
+  return (
+    <AdminPage heading="B2B companies">
+      <AdminSection heading="Company directory">
+        <s-paragraph>Stored company and location snapshots. Live synchronization and buyer authorization are not yet available.</s-paragraph>
+        <s-stack direction="inline" gap="base">
+          <s-button variant={!locations ? "primary" : "secondary"} onClick={() => goTo(1, "companies")}>Companies</s-button>
+          <s-button variant={locations ? "primary" : "secondary"} onClick={() => goTo(1, "locations")}>Locations</s-button>
+        </s-stack>
+        {rows.length > 0 ? (
+          <s-table paginate hasPreviousPage={hasPreviousPage} hasNextPage={hasNextPage}
+            loading={navigation.state !== "idle"}
+            onPreviousPage={() => { if (hasPreviousPage) goTo(page - 1); }}
+            onNextPage={() => { if (hasNextPage) goTo(page + 1); }}>
+            <s-table-header-row>
+              <s-table-header listSlot="primary">{locations ? "Location" : "Company"}</s-table-header>
+              {locations && <s-table-header>Parent company</s-table-header>}
+              <s-table-header>Shopify ID</s-table-header>
+            </s-table-header-row>
+            <s-table-body>
+              {rows.map(row => (
+                <s-table-row key={row.id}>
+                  <s-table-cell>{row.name}</s-table-cell>
+                  {locations && <s-table-cell>{row.companyName}</s-table-cell>}
+                  <s-table-cell>{row.id}</s-table-cell>
+                </s-table-row>
+              ))}
+            </s-table-body>
+          </s-table>
+        ) : (
+          <s-stack gap="base">
+            <s-heading>{page === 1 ? (locations ? "No locations stored yet" : "No companies stored yet") : "No records on this page"}</s-heading>
+            <s-paragraph>{page === 1 ? "Records will appear after synchronization is available and completed." : "Return to an earlier page."}</s-paragraph>
+            {hasPreviousPage && <s-button onClick={() => goTo(page - 1)}>Previous page</s-button>}
+          </s-stack>
+        )}
+        {limitReached && <s-paragraph>Preview limit reached.</s-paragraph>}
+      </AdminSection>
+      <AdminSection heading="Workspace"><s-link href="/app">Back to overview</s-link></AdminSection>
+    </AdminPage>
+  );
+}
+
+export const headers: HeadersFunction = (args) => boundary.headers(args);

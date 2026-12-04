@@ -20,3 +20,9 @@ https://shopify.dev/docs/api/webhooks/latest
 https://shopify.dev/docs/apps/build/webhooks
 
 No production credentials, merchant data, deployment or merge. Keep draft pending independent security review. The green tests are not proof of complete webhook security.
+
+## Worker review update
+
+PR #18 baseline 90e0ab6: standard CI 47309694736 passed 14 policy and 7 app tests. Isolated integration 47309728157 passed 6/7, including stale lease credential protection and retry cap. The failed duplicate-delivery assertion reused a simulated clock earlier than the persisted nextAttemptAt. Commit e713e5d corrects the test clock while preserving delivery assertions. Retest required.
+
+Remaining review gates: lease fencing locks the event row during mutation, but worker completion is a separate transaction; a crash after mutation may cause repeat processing. Compare-and-delete makes credential cleanup conservative, not an exactly-once guarantee. The final attempt may expire before recording retry exhaustion; attempts cap prevents further automatic claims, but operational recovery is needed. Application clocks can diverge; database-time lease enforcement should be evaluated. The observed installation ID is not proof of the event's generation. Verify real Shopify installation/renewal/uninstall/reinstall, signed webhook route and populated migrations before release. No scheduler enabled. Keep draft pending independent review and passing integration.

@@ -24,7 +24,32 @@ test('durable worker claims once, retries and processes later deliveries',async(
   const later=new Date(now.getTime()+10000);
   assert.equal(await processReconciliation(db,active,later),'active');
   await recordUninstall(db,shop,'APP_UNINSTALLED',raw);
-  assert.equal(await processReconciliation(db,active,later),'active');
+  const due=await db.uninstallEvent.findFirstOrThrow({where:{shopId:shop}});
+  assert.equal(due.deliveries,2);
+  assert.equal(due.processedDeliveries,1);
+  assert.equal(await processReconciliation(db,active,new Date(due.nextAttemptAt.getTime()+1)),'active');
   assert.equal((await db.uninstallEvent.findFirst({where:{shopId:shop}})).processedDeliveries,2);
+ }finally{await db.session.deleteMany({where:{shop}});await db.shop.deleteMany({where:{id:shop}});await db.$disconnect()}
+});
+
+test('lost lease prevents credential deletion and retry budget is bounded',async()=>{
+ const url=new URL(process.env.DATABASE_URL);
+ assert.equal(url.pathname,'/b2b_test');assert.equal(url.hostname,'127.0.0.1');
+ const db=new PrismaClient(),shop='fence.myshopify.com',id='offline_'+shop;
+ const old=new Date('2025-01-01');
+ try {
+  await db.shop.create({data:{id:shop,domain:shop,shopifyShopId:'gid://shopify/Shop/9876',installationId:'gid://shopify/AppInstallation/1'}});
+  await db.session.create({data:{id,shop,state:'test',accessToken:'synthetic',expires:old,refreshTokenExpires:old}});
+  await recordUninstall(db,shop,'APP_UNINSTALLED',JSON.stringify({id:9876,myshopify_domain:shop}));
+  const now=new Date(Date.now()+1000);
+  assert.equal(await processReconciliation(db,async()=>{
+   await db.uninstallEvent.updateMany({where:{shopId:shop},data:{leaseId:'replacement',leaseUntil:new Date(now.getTime()+120000)}});
+   return {kind:'unauthorized'};
+  },now),'lease-lost');
+  assert.ok(await db.session.findUnique({where:{id}}));
+  await db.uninstallEvent.updateMany({where:{shopId:shop},data:{leaseId:null,leaseUntil:null,attempts:7}});
+  assert.equal(await processReconciliation(db,async()=>({kind:'indeterminate'}),new Date(now.getTime()+1000)),'retry-exhausted');
+  assert.equal(await processReconciliation(db,async()=>{throw Error('must not retry')},new Date(now.getTime()+86400000)),'idle');
+  assert.equal((await db.uninstallEvent.findFirst({where:{shopId:shop}})).attempts,8);
  }finally{await db.session.deleteMany({where:{shop}});await db.shop.deleteMany({where:{id:shop}});await db.$disconnect()}
 });

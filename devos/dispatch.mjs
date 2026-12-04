@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import {selectTask,mergeEligible} from './policy.mjs';
+import {selectTask,reviewGate,ciResult} from './policy.mjs';
 const cfg=JSON.parse(fs.readFileSync(new URL('./config.json',import.meta.url)));
 const mode=process.argv[2]||'dry-run';
 const live=['live','block-runner'].includes(mode)&&process.env.DEVOS_ENABLED==='true';
@@ -29,26 +29,30 @@ async function reconcile(all){for(const t of all.filter(scoped)){if(!['Queued','
  if(!pr){const candidates=await pages('pulls?state=all&head='+encodeURIComponent(cfg.repository.split('/')[0]+':devos/'+t.id.toLowerCase()+'-'+t.attempts));if(candidates.length===1)pr=candidates[0];else if(candidates.length>1)throw Error('Ambiguous PR');}
  if(!pr){if(Date.now()-Date.parse(t.edited)>3600000)await update(t,{Status:{status:{name:'Blocked'}},'Execution Log':rt('Stale execution; inspect workflow before approved retry')});continue;}
  if(pr.base.ref!=='main'||pr.head.repo?.full_name!==cfg.repository||pr.head.ref!=='devos/'+t.id.toLowerCase()+'-'+t.attempts||!pr.body?.includes(marker(t)))throw Error('PR identity mismatch');
- const [checkData,revs]=await Promise.all([g('commits/'+pr.head.sha+'/check-runs?per_page=100'),pages('pulls/'+pr.number+'/reviews')]);
- const checks=checkData.check_runs||[];const ci=checks.filter(c=>c.name==='devos-ci');const passed=ci.length>0&&ci.every(c=>c.status==='completed'&&c.conclusion==='success');
- const failed=checks.some(c=>c.status==='completed'&&['failure','cancelled','timed_out'].includes(c.conclusion));
- const latest=new Map();for(const r of revs)if(['APPROVED','CHANGES_REQUESTED','DISMISSED'].includes(r.state))latest.set(r.user.login,r);
- const reviews=[...latest.values()].map(r=>({...r,independent:r.user.login!==pr.user.login&&['OWNER','MEMBER','COLLABORATOR'].includes(r.author_association)}));
- const reviewed=reviews.some(r=>r.independent&&r.state==='APPROVED'&&r.commit_id===pr.head.sha)&&!reviews.some(r=>r.state==='CHANGES_REQUESTED');
+ const workflow=await g('actions/workflows/devos-ci.yml');
+ const data=await g('actions/workflows/'+workflow.id+'/runs?event=pull_request&head_sha='+pr.head.sha+'&per_page=100');
+ if(data.total_count>100)throw Error('Too many CI runs; manual investigation required');
+ const runs=data.workflow_runs||[];
+ const latestRun=runs.filter(r=>r.head_sha===pr.head.sha&&r.workflow_id===workflow.id&&r.event==='pull_request').sort((a,b)=>b.run_number-a.run_number)[0];
+ const jobData=latestRun?await g('actions/runs/'+latestRun.id+'/jobs?per_page=100'):null;
+ if(jobData?.total_count>100)throw Error('Too many CI jobs');
+ const ci=ciResult(runs,jobData?.jobs||[],pr.head.sha,workflow.id);
+ const passed=ci==='Passed',failed=ci==='Failed';
+ const reviewed=reviewGate(pr,await pages('pulls/'+pr.number+'/reviews'),ci);
  if(pr.merged){await update(t,{Status:{status:{name:passed&&reviewed?'Done':'Blocked'}},'Pull Request':{url:pr.html_url},'CI Status':{select:{name:passed?'Passed':'Failed'}},'Execution Log':rt(passed&&reviewed?'Verified merge '+pr.merge_commit_sha:'Merged without verified CI/review; owner investigation required')});continue;}
  if(pr.state==='closed'){await update(t,{Status:{status:{name:'Blocked'}},'Execution Log':rt('PR closed without merge')});continue;}
- await update(t,{Status:{status:{name:'PR review'}},'Pull Request':{url:pr.html_url},'CI Status':{select:{name:passed?'Passed':failed?'Failed':'Pending'}}});
- if(process.env.DEVOS_AUTO_MERGE==='true'&&pr.labels.some(l=>l.name==='devos-auto-merge')&&pr.mergeable===true&&checkData.total_count===checks.length){
- const branch=await g('branches/main');const repository=await g('');if(!branch.protected||repository.allow_auto_merge!==true)continue;const files=await pages('pulls/'+pr.number+'/files');const fresh=decode(await n('pages/'+t.page));if(fresh.status==='PR review'&&mergeEligible(fresh,files,checks,reviews,pr.head.sha,true)){const result=await g('pulls/'+pr.number+'/merge','PUT',{sha:pr.head.sha,merge_method:'squash'});if(!result.merged)throw Error('Merge rejected');}}
+ await update(t,{Status:{status:{name:'PR review'}},'Pull Request':{url:pr.html_url},'CI Status':{select:{name:ci}},'Execution Log':rt(passed&&reviewed?'CI and independent approval verified; human merge only; SHA '+pr.head.sha:'Awaiting CI and independent current-head human approval; SHA '+pr.head.sha)});
+
  }}
 if(mode==='block-runner'){
  if(!live)throw Error('Write disabled');
  const t=decode(await n('pages/'+process.env.DEVOS_TASK_PAGE));
  if(!scoped(t)||t.id!==process.env.DEVOS_TASK_ID||t.status!=='In progress'||t.attempts!==Number(process.env.DEVOS_ATTEMPT))throw Error('Task identity or state changed');
- await update(t,{Status:{status:{name:'Blocked'}},Approved:{checkbox:false},'Execution Log':rt('Claude runner did not succeed. Possible quota, authentication, timeout or execution failure. Inspect run '+process.env.GITHUB_RUN_ID+'; no API fallback. Owner must verify reset/credentials and explicitly approve retry.')});
+ await update(t,{Status:{status:{name:'Blocked'}},Approved:{checkbox:false},'Execution Log':rt('DEVOS_RUNNER_PAUSE: Claude runner did not succeed. Possible quota, authentication, timeout or execution failure. Inspect run '+process.env.GITHUB_RUN_ID+'; no API fallback. Owner must verify reset/credentials and explicitly approve retry.')});
  console.log('Runner failure blocked; approval cleared');process.exit(0);
 }
 if(mode==='verify-publish'){
+ if(process.env.DEVOS_ENABLED!=='true')throw Error('Publication disabled');
  const t=decode(await n('pages/'+process.env.DEVOS_TASK_PAGE));
  if(!scoped(t)||t.id!==process.env.DEVOS_TASK_ID||t.status!=='In progress'||!t.approved||t.attempts!==Number(process.env.DEVOS_ATTEMPT))throw Error('Task authorization changed; publication blocked');
  const contract=Buffer.from(await taskBody(t)).toString('base64');
@@ -58,7 +62,7 @@ if(mode==='verify-publish'){
  console.log('Publication authorization verified');process.exit(0);
 }
 let all=await rows();const info=await g('');
-if(info.full_name!==cfg.repository||info.default_branch!=='main'||!info.private)throw Error('Repository configuration mismatch');
+if(info.full_name!==cfg.repository||info.default_branch!=='main'||!info.private||info.allow_auto_merge!==false)throw Error('Repository configuration mismatch');
 console.log('Notion rows: '+all.length+'; repository read verified; mode: '+(live?'live':'dry-run'));
 if(live){await reconcile(all);all=await rows();}
 const t=selectTask(all,cfg);console.log('Eligible task: '+(t?.id||'none'));

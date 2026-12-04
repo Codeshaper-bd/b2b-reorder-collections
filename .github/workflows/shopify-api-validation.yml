@@ -1,0 +1,29 @@
+name: Shopify isolated API validation
+on:
+  push:
+    branches: [devos/shopify-api-validation]
+    paths: ['.github/workflows/shopify-api-validation.yml','devos/shopify-api-validation.mjs']
+permissions:
+  contents: read
+concurrency:
+  group: shopify-api-validation
+  cancel-in-progress: false
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/devos/shopify-api-validation' && vars.DEVOS_ENABLED != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read-only Shopify dev store verification
+        env:
+          SHOPIFY_CLIENT_ID: ${{ secrets.SHOPIFY_CLIENT_ID }}
+          SHOPIFY_CLIENT_SECRET: ${{ secrets.SHOPIFY_CLIENT_SECRET }}
+          SHOPIFY_SHOP: ${{ secrets.SHOPIFY_SHOP }}
+          DEVOS_ENABLED: ${{ vars.DEVOS_ENABLED }}
+        run: node devos/shopify-api-validation.mjs

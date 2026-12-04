@@ -73,6 +73,7 @@ async function fenced(tx: Tx, lease: Lease) {
   const now = await lockIdentity(tx, lease);
   const run = await tx.syncRun.findUnique({where:{shopId_id:{shopId:lease.shopId,id:lease.runId}},include:{checkpoint:true}});
   if (!run || run.installationId!==lease.installationId || run.resource!=="products" ||
+      run.queryVersion!=="products-v1" || run.windowKey!=="full" ||
       run.status!=="running" || run.leaseId!==lease.leaseId || !run.leaseUntil || run.leaseUntil<=now ||
       !run.checkpoint || run.checkpoint.completed || run.checkpoint.cursor!==lease.cursor) throw new Error("stale-lease");
   return {run,now,checkpoint:run.checkpoint};
@@ -81,10 +82,12 @@ async function fenced(tx: Tx, lease: Lease) {
 export async function commitProductPage(db: PrismaClient, lease: Lease, page: ProductPage, delayMs=0) {
   if (!Number.isSafeInteger(delayMs)||delayMs<0||delayMs>MAX_DELAY_MS) throw new Error("invalid-delay");
   if (!Array.isArray(page.items) || page.items.length>25 || typeof page.done!=="boolean" ||
-      (page.done?page.cursor!==null:typeof page.cursor!=="string"||!page.cursor||page.cursor.length>1024)) throw new Error("invalid-page");
+      (page.done?page.cursor!==null:typeof page.cursor!=="string"||!page.cursor||page.cursor.length>1024||page.items.length===0)) throw new Error("invalid-page");
+  const seen = new Set<string>();
   for (const item of page.items) {
-    if (!item || !/^gid:\/\/shopify\/Product\/\d+$/.test(item.id) || typeof item.title!=="string" || item.title.length>1000 ||
+    if (!item || typeof item.id!=="string" || item.id.length>128 || seen.has(item.id) || !/^gid:\/\/shopify\/Product\/\d+$/.test(item.id) || typeof item.title!=="string" || item.title.length>1000 || item.title.includes("\0") ||
         Object.keys(item).some(key=>key!=="id"&&key!=="title")) throw new Error("invalid-row");
+    seen.add(item.id);
   }
   return db.$transaction(async tx => {
     const {run,checkpoint}=await fenced(tx,lease);
@@ -98,9 +101,11 @@ export async function commitProductPage(db: PrismaClient, lease: Lease, page: Pr
     await deferShop(tx,lease.shopId,clock.now,delayMs);
     await tx.syncCheckpoint.update({where:{shopId_runId:{shopId:lease.shopId,runId:run.id}},data:{
       cursor:page.cursor,completed:page.done,seenCursors:page.done?checkpoint.seenCursors:[...checkpoint.seenCursors,page.cursor!]}});
+    const status = page.done?"completed":run.pageCount+1>=MAX_PAGES?"blocked":"queued";
     await tx.syncRun.update({where:{shopId_id:{shopId:lease.shopId,id:run.id}},data:{
-      status:page.done?"completed":run.pageCount+1>=MAX_PAGES?"blocked":"queued",
-      attempts:0,pageCount:{increment:1},nextAttemptAt:clock.now,leaseId:null,leaseUntil:null,safeErrorCode:null}});
+      status,
+      attempts:0,pageCount:{increment:1},nextAttemptAt:clock.now,leaseId:null,leaseUntil:null,safeErrorCode:status==="blocked"?"page-limit":null}});
+    return status;
   });
 }
 

@@ -12,7 +12,7 @@ async function req(url,token,method='GET',body,notion=false){
  return res.status===204?null:res.json();
 }
 const n=(path,method,body)=>req('https://api.notion.com/v1/'+path,nt,method,body,true);
-const g=(path,method,body)=>req('https://api.github.com/repos/'+cfg.repository+'/'+path,gt,method,body);
+const g=(path,method,body)=>req('https://api.github.com/repos/'+cfg.repository+(path?'/'+path:''),gt,method,body);
 const text=p=>(p?.[p.type]||[]).map(x=>x.plain_text??x.text?.content??'').join('');
 function decode(page){const p=page.properties;return {page:page.id,url:page.url,id:text(p['Task ID']),name:text(p.Name),project:p.Project?.select?.name,status:p.Status?.status?.name,approved:p.Approved?.checkbox===true,attempts:p.Attempts?.number??0,deps:text(p.Dependencies).split(',').map(x=>x.trim()).filter(Boolean),priority:p.Priority?.select?.name||'P2',milestone:text(p.Milestone),repo:text(p.Repository),issue:p['GitHub Issue']?.url,pr:p['Pull Request']?.url,log:text(p['Execution Log']),edited:page.last_edited_time};}
 async function rows(){let cursor,all=[];do{const r=await n('data_sources/'+cfg.notionDataSource+'/query','POST',{page_size:100,...(cursor?{start_cursor:cursor}:{})});all.push(...r.results.map(decode));cursor=r.has_more?r.next_cursor:null;}while(cursor);return all;}

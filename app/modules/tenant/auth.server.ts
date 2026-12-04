@@ -3,7 +3,7 @@ import db from "../../db.server";
 import { scopedRepository } from "./repository.server";
 import { provisionWorkspace } from "./lifecycle.server";
 
-export async function authenticateTenant(request: Request) {
+export async function authenticateTenantContext(request: Request) {
   const { session, admin } = await authenticate.admin(request);
   const response = await admin.graphql("#graphql\nquery TenantIdentity { shop { id myshopifyDomain } currentAppInstallation { id } }");
   if (!response.ok) throw new Response("Identity unavailable", { status: 503 });
@@ -23,5 +23,12 @@ export async function authenticateTenant(request: Request) {
     data: { shopifyShopId: shop.id, installationId: installation.id },
   });
   if (bound.count !== 1) throw new Response("Identity conflict", { status: 403 });
-  return scopedRepository(db, session.shop);
+  const tenant = await db.shop.findUnique({where:{domain:session.shop},select:{id:true,shopifyShopId:true,installationId:true}});
+  if (!tenant || tenant.shopifyShopId!==shop.id || tenant.installationId!==installation.id) throw new Response("Identity changed", {status:409});
+  return { repository:await scopedRepository(db, session.shop), admin, domain:session.shop,
+    identity:{shopId:tenant.id,installationId:installation.id}, scope:session.scope ?? "" };
+}
+
+export async function authenticateTenant(request: Request) {
+  return (await authenticateTenantContext(request)).repository;
 }

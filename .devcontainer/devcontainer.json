@@ -1,0 +1,15 @@
+{
+  "name": "B2B isolated Shopify development",
+  "dockerComposeFile": "compose.yaml",
+  "service": "app",
+  "workspaceFolder": "/workspaces/b2b-reorder-collections",
+  "remoteUser": "node",
+  "shutdownAction": "stopCompose",
+  "portsAttributes": {
+    "5432": {
+      "label": "Private database",
+      "onAutoForward": "ignore"
+    }
+  },
+  "postCreateCommand": "bash .devcontainer/bootstrap.sh"
+}

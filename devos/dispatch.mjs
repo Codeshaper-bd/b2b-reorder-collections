@@ -39,14 +39,23 @@ async function reconcile(all){for(const t of all.filter(scoped)){if(!['Queued','
  if(pr.state==='closed'){await update(t,{Status:{status:{name:'Blocked'}},'Execution Log':rt('PR closed without merge')});continue;}
  await update(t,{Status:{status:{name:'PR review'}},'Pull Request':{url:pr.html_url},'CI Status':{select:{name:passed?'Passed':failed?'Failed':'Pending'}}});
  if(process.env.DEVOS_AUTO_MERGE==='true'&&pr.labels.some(l=>l.name==='devos-auto-merge')&&pr.mergeable===true&&checkData.total_count===checks.length){
- const files=await pages('pulls/'+pr.number+'/files');const fresh=decode(await n('pages/'+t.page));if(fresh.status==='PR review'&&mergeEligible(fresh,files,checks,reviews,pr.head.sha,true)){const result=await g('pulls/'+pr.number+'/merge','PUT',{sha:pr.head.sha,merge_method:'squash'});if(!result.merged)throw Error('Merge rejected');}}
+ const branch=await g('branches/main');const repository=await g('');if(!branch.protected||repository.allow_auto_merge!==true)continue;const files=await pages('pulls/'+pr.number+'/files');const fresh=decode(await n('pages/'+t.page));if(fresh.status==='PR review'&&mergeEligible(fresh,files,checks,reviews,pr.head.sha,true)){const result=await g('pulls/'+pr.number+'/merge','PUT',{sha:pr.head.sha,merge_method:'squash'});if(!result.merged)throw Error('Merge rejected');}}
  }}
+if(mode==='verify-publish'){
+ const t=decode(await n('pages/'+process.env.DEVOS_TASK_PAGE));
+ if(!scoped(t)||t.id!==process.env.DEVOS_TASK_ID||t.status!=='In progress'||!t.approved||t.attempts!==Number(process.env.DEVOS_ATTEMPT))throw Error('Task authorization changed; publication blocked');
+ const contract=Buffer.from(await taskBody(t)).toString('base64');
+ if(contract!==process.env.DEVOS_CONTRACT)throw Error('Task requirements changed; publication blocked');
+ const all=await rows();const byId=new Map(all.map(x=>[x.id,x]));
+ if(byId.size!==all.length||!t.deps.every(d=>byId.get(d)?.status==='Done'))throw Error('Dependencies changed; publication blocked');
+ console.log('Publication authorization verified');process.exit(0);
+}
 let all=await rows();const info=await g('');
 if(info.full_name!==cfg.repository||info.default_branch!=='main'||!info.private)throw Error('Repository configuration mismatch');
 console.log('Notion rows: '+all.length+'; repository read verified; mode: '+(live?'live':'dry-run'));
 if(live){await reconcile(all);all=await rows();}
 const t=selectTask(all,cfg);console.log('Eligible task: '+(t?.id||'none'));
-output('task','');if(!live||!t)process.exit(0);
+if(!live||!t){output('task','');process.exit(0);}
 const fresh=decode(await n('pages/'+t.page));if(JSON.stringify(fresh)!==JSON.stringify(t))throw Error('Task changed; retry next run');
 const body=await taskBody(t);const after=decode(await n('pages/'+t.page));if(after.edited!==fresh.edited)throw Error('Task edited during read');
 const issues=(await pages('issues?state=all')).filter(i=>!i.pull_request&&i.body?.includes(marker(t)));

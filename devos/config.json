@@ -1,0 +1,18 @@
+{
+  "repository": "Codeshaper-bd/b2b-reorder-collections",
+  "notionDataSource": "42c88fbf-a5d5-8165-a6bb-000b0c1ab15c",
+  "project": "B2B Reorder & Collections",
+  "maxAttempts": 2,
+  "mergePolicy": "hybrid",
+  "automationDefault": "disabled",
+  "autoMergePaths": [
+    "docs/"
+  ],
+  "manualMilestones": [
+    "M00",
+    "M01",
+    "M04",
+    "M05",
+    "M07"
+  ]
+}

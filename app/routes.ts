@@ -1,3 +1,12 @@
-import { flatRoutes } from "@react-router/fs-routes";
+import { type RouteConfig, route, index } from "@react-router/dev/routes";
 
-export default flatRoutes();
+export default [
+  index("routes/_index/route.tsx"),
+  route("auth/login", "routes/auth.login/route.tsx"),
+  route("auth/*", "routes/auth.$.tsx"),
+  route("app", "routes/app.tsx", [
+    index("routes/app._index.tsx"),
+  ]),
+  route("webhooks/app/uninstalled", "routes/webhooks.app.uninstalled.tsx"),
+  route("webhooks/app/scopes_update", "routes/webhooks.app.scopes_update.tsx"),
+] satisfies RouteConfig;

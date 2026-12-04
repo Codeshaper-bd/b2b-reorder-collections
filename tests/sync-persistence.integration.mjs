@@ -164,11 +164,25 @@ test("variant worker resumes by cursor and upserts variant IDs without collapsin
   const shopifyShopId = "gid://shopify/Shop/42";
   try {
     await db.shop.create({ data: { id: identity.shopId, domain, shopifyShopId, installationId: identity.installationId } });
+    const parentId = "gid://shopify/Product/1";
+    const missingId = "gid://shopify/ProductVariant/9";
+    const otherShop = identity.shopId + "-other";
+    await db.shop.create({ data: { id: otherShop, domain: otherShop + ".myshopify.com" } });
+    for (const shopId of [identity.shopId, otherShop]) {
+      await db.product.create({ data: { shopId, id: parentId, title: "Previously imported parent" } });
+      await db.productVariant.create({ data: { shopId, id: missingId, productId: parentId, sku: "OLD" } });
+    }
+    const getOldVariant = (shopId = identity.shopId) =>
+      db.productVariant.findUniqueOrThrow({ where: { shopId_id: { shopId, id: missingId } } });
+    const resetThrottle = () => db.syncThrottle.update({
+      where: { shopId: identity.shopId }, data: { nextEligibleAt: new Date(0) },
+    });
     const unrelated = await enqueueProducts(db, identity, "catalog");
     const runId = await enqueueVariants(db, identity, "catalog");
     assert.notEqual(runId, unrelated);
     assert.equal(await enqueueVariants(db, identity, "catalog"), runId);
     assert.equal(await claimVariantRun(db, identity, unrelated), null);
+    await assert.rejects(enqueueVariants(db, identity, "another-scan"), /variant-scan-in-progress/);
     const variant = (id, sku) => ({
       id: "gid://shopify/ProductVariant/" + id, sku,
       product: { id: "gid://shopify/Product/1", title: "Synthetic parent" },
@@ -183,18 +197,29 @@ test("variant worker resumes by cursor and upserts variant IDs without collapsin
       assert.equal(variables.after, null);
       return response([variant(1, "DUP"), variant(2, "DUP")], true, "page-1");
     }, runId), "page-committed");
-    await db.syncThrottle.update({ where: { shopId: identity.shopId }, data: { nextEligibleAt: new Date(0) } });
+    assert.equal((await getOldVariant()).missingFromCatalog, false);
+    await resetThrottle();
     assert.equal(await processVariantPage(db, identity, async (_, { variables }) => {
       assert.equal(variables.after, "page-1");
       return response([variant(1, "DUP"), variant(3, null)], false, null);
     }, runId), "completed");
     const variants = await db.productVariant.findMany({ where: { shopId: identity.shopId }, orderBy: { id: "asc" } });
-    assert.deepEqual(variants.map(row => row.sku), ["DUP", "DUP", null]);
+    assert.deepEqual(variants.filter(row => !row.missingFromCatalog).map(row => row.sku), ["DUP", "DUP", null]);
+    assert.equal((await getOldVariant()).missingFromCatalog, true);
+    assert.equal((await getOldVariant()).sku, "OLD");
+    assert.equal((await getOldVariant(otherShop)).missingFromCatalog, false);
     assert.equal(await db.product.count({ where: { shopId: identity.shopId } }), 1);
     assert.equal(await db.syncRun.findUniqueOrThrow({ where: { shopId_id: { shopId: identity.shopId, id: unrelated } } }).then(run => run.status), "queued");
     assert.equal(await processVariantPage(db, identity, async () => assert.fail("completed run must not fetch again"), runId), "idle");
+    const recoveryRun = await enqueueVariants(db, identity, "reappearance");
+    await resetThrottle();
+    assert.equal(await processVariantPage(db, identity, async () =>
+      response([variant(1, "DUP"), variant(2, "DUP"), variant(3, null), variant(9, "NEW")], false, null),
+    recoveryRun), "completed");
+    assert.equal((await getOldVariant()).missingFromCatalog, false);
+    assert.equal((await getOldVariant()).sku, "NEW");
   } finally {
-    await db.shop.deleteMany({ where: { id: identity.shopId } });
+    await db.shop.deleteMany({ where: { id: { in: [identity.shopId, identity.shopId + "-other"] } } });
     await db.$disconnect();
   }
 });

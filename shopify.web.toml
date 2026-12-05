@@ -2,4 +2,4 @@ roles = ["frontend", "backend"]
 webhooks_path = "/webhooks/app/uninstalled"
 [commands]
 predev = "npx prisma generate"
-dev = "npm exec react-router dev"
+dev = "sh scripts/shopify-dev-preview.sh web"

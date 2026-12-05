@@ -7,3 +7,13 @@
 6. Live dispatch and reconciliation require integration smoke tests. Keep DEVOS_ENABLED unset until verified. No production deployment.
 
 7. A DEVOS_RUNNER_PAUSE marker on a blocked task pauses all production dispatch. Inspect quota/authentication, then explicitly clear the marker and reapprove only when safe. No API fallback.
+
+### Shopify Admin preview from Codespaces
+
+If the embedded app stays blank with Codespaces port forwarding, run the Shopify CLI tunnel from the project Codespace:
+
+```sh
+sh scripts/shopify-dev-preview.sh
+```
+
+For an approved synthetic-store import, set the existing dev import flag on the command. For example, use `B2B_DEV_PRODUCT_IMPORT=1 sh scripts/shopify-dev-preview.sh`. The app still requires the existing development database, dev store and Shopify read scope. The tunnel URL is temporary. Stop the CLI when the test finishes.

@@ -1,21 +1,28 @@
-import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
-import { useLoaderData, useNavigation, useSearchParams } from "react-router";
+import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "react-router";
+import { useFetcher, useLoaderData, useNavigation, useSearchParams } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
-import { authenticateTenant } from "../modules/tenant/auth.server";
+import { authenticateTenantContext } from "../modules/tenant/auth.server";
+import { devImportStatus, runDevVariantImport } from "../modules/sync/dev-product-import.server";
 import { AdminPage, AdminSection } from "../components/native-admin";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  const repository = await authenticateTenant(request);
+  const context = await authenticateTenantContext(request);
   const raw = new URL(request.url).searchParams.get("page") ?? "1";
   if (!/^[1-9]\d{0,3}$/.test(raw)) throw new Response("Invalid page", { status: 400 });
   const page = Number(raw);
-  return { page, ...await repository.listVariantsPage(page) };
+  return { page, ...await context.repository.listVariantsPage(page), devImport: await devImportStatus(context, "variants") };
 };
 
+export const action = ({ request }: ActionFunctionArgs) => runDevVariantImport(request);
+
 export default function Variants() {
-  const { variants, page, hasPreviousPage, hasNextPage, limitReached } = useLoaderData<typeof loader>();
+  const { variants, page, hasPreviousPage, hasNextPage, limitReached, devImport } = useLoaderData<typeof loader>();
   const [params, setParams] = useSearchParams();
   const navigation = useNavigation();
+  const importer = useFetcher<typeof action>();
+  const importPending = importer.state !== "idle";
+  const importFinished = devImport != null &&
+    ["completed", "blocked", "exhausted", "cancelled"].includes(devImport.status);
   function goTo(next: number) {
     const query = new URLSearchParams(params);
     query.set("page", String(next));
@@ -24,11 +31,21 @@ export default function Variants() {
 
   return (
     <AdminPage heading="Product variants">
+      {devImport && <AdminSection heading="Development variant import">
+        <s-paragraph>Status: {devImport.status}. Pages committed: {devImport.pageCount}.</s-paragraph>
+        <s-button variant="primary" loading={importPending || undefined}
+          disabled={importPending || importFinished || undefined}
+          onClick={() => importer.submit({ intent: "import-variant-page" }, { method: "post" })}>
+          {devImport.status === "not-started" ? "Import variants" : "Import next page"}
+        </s-button>
+        {importer.data && <s-paragraph>Last request: {importer.data.outcome}.</s-paragraph>}
+        <s-paragraph>One page per click. The completed scan hides variants missing from the Shopify catalog.</s-paragraph>
+      </AdminSection>}
       <AdminSection heading="Variant snapshot">
         <s-paragraph>Stored variant and SKU snapshots. This is not a live Shopify catalog or a statement of inventory availability.</s-paragraph>
         {variants.length > 0 ? (
           <s-table paginate hasPreviousPage={hasPreviousPage} hasNextPage={hasNextPage}
-            loading={navigation.state !== "idle"}
+            loading={navigation.state !== "idle" || undefined}
             onPreviousPage={() => { if (hasPreviousPage) goTo(page - 1); }}
             onNextPage={() => { if (hasNextPage) goTo(page + 1); }}>
             <s-table-header-row>

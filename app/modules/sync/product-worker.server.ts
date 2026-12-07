@@ -1,32 +1,45 @@
 import type { PrismaClient } from "@prisma/client";
+import { fetchVariantPage } from "../catalog/variant-page.mjs";
 import { fetchProductPage } from "./product-page.mjs";
-import { claimProductRun, commitProductPage, failProductRun } from "./persistence.server.ts";
+import {
+  claimProductRun, claimVariantRun, commitProductPage, commitVariantPage, failProductRun, failVariantRun,
+} from "./persistence.server.ts";
 
 type Identity = { shopId: string; installationId: string };
 type Transport = (query: string, options: { variables: { after: string | null }; signal: AbortSignal }) => Promise<Response>;
 
-// One bounded page per invocation. No route or scheduler calls this candidate.
-// The caller must independently authenticate the exact tenant and bind the transport
-// to that shop. The response also proves identity before any product writes.
-export async function processProductPage(db: PrismaClient, identity: Identity, send: Transport, runId?: string) {
+type Lease = NonNullable<Awaited<ReturnType<typeof claimProductRun>>>;
+type VerifiedShop = { installationId: string; domain: string; shopifyShopId: string };
+type PageResult<Page> = { ok: boolean; page?: Page; code?: string; delayMs: number };
+type Worker<Page> = {
+  claim: typeof claimProductRun;
+  fetch: (send: Transport, shop: VerifiedShop, cursor: string | null) => Promise<PageResult<Page>>;
+  commit: (db: PrismaClient, lease: Lease, page: Page, delayMs: number) => Promise<string>;
+  fail: typeof failProductRun;
+};
+
+// Process one page. Only the caller may bind transport to an authenticated installation.
+async function processCatalogPage<Page>(
+  db: PrismaClient, identity: Identity, send: Transport, worker: Worker<Page>, runId?: string,
+) {
   const shop = await db.shop.findUnique({where:{id:identity.shopId},
     select:{domain:true,shopifyShopId:true,installationId:true}});
   if (!shop?.shopifyShopId || shop.installationId!==identity.installationId) throw new Error("identity-mismatch");
-  const lease = await claimProductRun(db,identity,runId);
+  const lease = await worker.claim(db,identity,runId);
   if (!lease) return "idle";
-  const result = await fetchProductPage(send,{
+  const result = await worker.fetch(send,{
     domain:shop.domain,shopifyShopId:shop.shopifyShopId,installationId:identity.installationId
   },lease.cursor);
-  if ("page" in result && result.ok && result.page) {
+  if (result.ok && result.page) {
     try {
-      const status = await commitProductPage(db,lease,result.page,result.delayMs);
+      const status = await worker.commit(db,lease,result.page,result.delayMs);
       return status === "queued" ? "page-committed" : status;
     } catch (error) {
       if (error instanceof Error && error.message==="invalid-delay") {
-        return failProductRun(db,lease,"THROTTLED",result.delayMs);
+        return worker.fail(db,lease,"THROTTLED",result.delayMs);
       }
       if (error instanceof Error && ["invalid-page","invalid-row","repeated-cursor"].includes(error.message)) {
-        return failProductRun(db,lease,"INVALID_PAGE");
+        return worker.fail(db,lease,"INVALID_PAGE");
       }
       // Never hide database or lifecycle failures; lease expiry permits recovery.
       throw error;
@@ -36,8 +49,21 @@ export async function processProductPage(db: PrismaClient, identity: Identity, s
   switch (code) {
     case "THROTTLED": case "NETWORK": case "SERVER":
     case "INVALID_PAGE": case "PERMISSION": case "AUTH":
-      return failProductRun(db,lease,code,result.delayMs);
+      return worker.fail(db,lease,code,result.delayMs);
     default:
-      return failProductRun(db,lease,"INVALID_PAGE");
+      return worker.fail(db,lease,"INVALID_PAGE");
   }
+}
+
+
+export function processProductPage(db: PrismaClient, identity: Identity, send: Transport, runId?: string) {
+  return processCatalogPage<Parameters<typeof commitProductPage>[2]>(db, identity, send, {
+    claim: claimProductRun, fetch: fetchProductPage, commit: commitProductPage, fail: failProductRun,
+  }, runId);
+}
+
+export function processVariantPage(db: PrismaClient, identity: Identity, send: Transport, runId: string) {
+  return processCatalogPage<Parameters<typeof commitVariantPage>[2]>(db, identity, send, {
+    claim: claimVariantRun, fetch: fetchVariantPage, commit: commitVariantPage, fail: failVariantRun,
+  }, runId);
 }

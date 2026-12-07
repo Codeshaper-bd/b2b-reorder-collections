@@ -77,6 +77,8 @@ model ProductVariant {
   id String
   productId String
   sku String?
+  lastSeenCatalogRunId String?
+  missingFromCatalog Boolean @default(false)
   product Product @relation(fields: [shopId, productId], references: [shopId, id], onDelete: Cascade)
   @@id([shopId, id])
   @@index([shopId, sku])

@@ -38,3 +38,23 @@ test("only the Shopify proxy origin is accepted for the current opt-in Codespace
     assert.deepEqual(devImportActionOrigins({ ...env, ...override }), [], JSON.stringify(override));
   }
 });
+
+test("the opt-in tunnel accepts only its configured HTTPS hostname", () => {
+  const tunnel = {
+    ...env,
+    B2B_DEV_SHOPIFY_TUNNEL: "1",
+    SHOPIFY_APP_URL: "https://synthetic-preview.trycloudflare.com/",
+  };
+  assert.deepEqual(devImportActionOrigins(tunnel), ["synthetic-preview.trycloudflare.com"]);
+  for (const override of [
+    { NODE_ENV: "production" },
+    { CODESPACES: undefined },
+    { B2B_DEV_PRODUCT_IMPORT: "0" },
+    { B2B_DEV_SHOPIFY_TUNNEL: "0" },
+    { SHOPIFY_APP_URL: "http://synthetic-preview.trycloudflare.com" },
+    { SHOPIFY_APP_URL: "https://synthetic-preview.trycloudflare.com:8443" },
+    { SHOPIFY_APP_URL: "https://synthetic-preview.trycloudflare.com.example.com" },
+  ]) {
+    assert.deepEqual(devImportActionOrigins({ ...tunnel, ...override }), []);
+  }
+});

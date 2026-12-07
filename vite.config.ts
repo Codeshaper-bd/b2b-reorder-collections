@@ -1,6 +1,7 @@
 import { reactRouter } from "@react-router/dev/vite";
 import { defineConfig, type UserConfig } from "vite";
 import tsconfigPaths from "vite-tsconfig-paths";
+import { shopifyDevTunnelOrigin } from "./react-router.config";
 
 // Related: https://github.com/remix-run/remix/issues/2835#issuecomment-1144102176
 // Replace the HOST env var with SHOPIFY_APP_URL so that it doesn't break the Vite server.
@@ -49,6 +50,24 @@ export default defineConfig({
     },
   },
   plugins: [
+    {
+      name: "shopify-dev-tunnel-origin",
+      configureServer(server) {
+        const origin = shopifyDevTunnelOrigin(process.env);
+        if (!origin) return;
+        server.middlewares.use((request, response, next) => {
+          const path = request.url?.split("?", 1)[0];
+          const isAction = path?.endsWith(".data") &&
+            ["POST", "PUT", "PATCH", "DELETE"].includes(request.method ?? "");
+          if (isAction && request.headers.origin && request.headers.origin !== origin) {
+            response.statusCode = 400;
+            response.end("Bad Request");
+            return;
+          }
+          next();
+        });
+      },
+    },
     reactRouter(),
     tsconfigPaths(),
   ],

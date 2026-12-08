@@ -27,7 +27,7 @@ async function deferShop(tx: Tx, shopId: string, now: Date, delayMs: number) {
 }
 
 // Callers authenticate the installation before entering the persistence layer.
-async function lockIdentity(tx: Tx, identity: Identity) {
+export async function lockIdentity(tx: Tx, identity: Identity) {
   const rows = await tx.$queryRaw<{ installationId: string | null }[]>`SELECT "installationId" FROM "Shop" WHERE "id" = ${identity.shopId} FOR UPDATE`;
   if (!identity.installationId || rows[0]?.installationId !== identity.installationId) throw new Error("identity-mismatch");
   // Conservatively pause while any uninstall delivery is unresolved.

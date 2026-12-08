@@ -3,22 +3,22 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 
 type Tx = Prisma.TransactionClient;
 type Identity = { shopId: string; installationId: string };
-type Lease = Identity & { runId: string; leaseId: string; cursor: string | null };
+export type Lease = Identity & { runId: string; leaseId: string; cursor: string | null };
 type CatalogPage<Item> = { items: Item[]; cursor: string | null; done: boolean };
 type ProductPage = CatalogPage<{ id: string; title: string }>;
 type VariantPage = CatalogPage<{ id: string; productId: string; productTitle: string; sku: string | null }>;
 export type DirectoryResource = "companies" | "locations";
 type DirectoryPage = CatalogPage<{ id: string; name: string; companyId?: string; companyName?: string }>;
-type Resource = "products" | "variants" | DirectoryResource;
+type Resource = "orders" | "products" | "variants" | DirectoryResource;
 const queryVersion = {
-  products: "products-v1", variants: "variants-v2", companies: "companies-v1", locations: "locations-v1",
+  orders: "orders-v1", products: "products-v1", variants: "variants-v2", companies: "companies-v1", locations: "locations-v1",
 } as const;
 const MAX_ATTEMPTS = 5;
-const MAX_PAGES = 1000;
+export const MAX_PAGES = 1000;
 const MAX_DELAY_MS = 86_400_000;
 
 // Called only under the shop row lock. Never shorten an existing throttle.
-async function deferShop(tx: Tx, shopId: string, now: Date, delayMs: number) {
+export async function deferShop(tx: Tx, shopId: string, now: Date, delayMs: number) {
   if (delayMs <= 0) return;
   const nextEligibleAt = new Date(now.getTime() + delayMs);
   const existing = await tx.syncThrottle.findUnique({where:{shopId}});
@@ -27,7 +27,7 @@ async function deferShop(tx: Tx, shopId: string, now: Date, delayMs: number) {
 }
 
 // Callers authenticate the installation before entering the persistence layer.
-async function lockIdentity(tx: Tx, identity: Identity) {
+export async function lockIdentity(tx: Tx, identity: Identity) {
   const rows = await tx.$queryRaw<{ installationId: string | null }[]>`SELECT "installationId" FROM "Shop" WHERE "id" = ${identity.shopId} FOR UPDATE`;
   if (!identity.installationId || rows[0]?.installationId !== identity.installationId) throw new Error("identity-mismatch");
   // Conservatively pause while any uninstall delivery is unresolved.
@@ -37,7 +37,7 @@ async function lockIdentity(tx: Tx, identity: Identity) {
   return clock.now;
 }
 
-async function enqueueCatalogRun(db: PrismaClient, identity: Identity, key: string, resource: Resource) {
+export async function enqueueCatalogRun(db: PrismaClient, identity: Identity, key: string, resource: Resource) {
   if (!/^[A-Za-z0-9_-]{1,100}$/.test(key)) throw new Error("invalid-key");
   return db.$transaction(async tx => {
     await lockIdentity(tx, identity);
@@ -72,7 +72,7 @@ export function enqueueDirectoryRun(db: PrismaClient, identity: Identity, resour
   return enqueueCatalogRun(db, identity, key, resource);
 }
 
-async function claimCatalogRun(db: PrismaClient, identity: Identity, resource: Resource, runId?: string): Promise<Lease | null> {
+export async function claimCatalogRun(db: PrismaClient, identity: Identity, resource: Resource, runId?: string): Promise<Lease | null> {
   return db.$transaction(async tx => {
     const now = await lockIdentity(tx, identity);
     const throttle = await tx.syncThrottle.findUnique({where:{shopId:identity.shopId}});
@@ -108,7 +108,7 @@ export function claimDirectoryRun(db: PrismaClient, identity: Identity, resource
   return claimCatalogRun(db, identity, resource, runId);
 }
 
-async function fenced(tx: Tx, lease: Lease, resource: Resource) {
+export async function fenced(tx: Tx, lease: Lease, resource: Resource) {
   const now = await lockIdentity(tx, lease);
   const run = await tx.syncRun.findUnique({where:{shopId_id:{shopId:lease.shopId,id:lease.runId}},include:{checkpoint:true}});
   if (!run || run.installationId!==lease.installationId || run.resource!==resource ||
@@ -118,7 +118,7 @@ async function fenced(tx: Tx, lease: Lease, resource: Resource) {
   return {run,now,checkpoint:run.checkpoint};
 }
 
-function validatePage(page: CatalogPage<unknown>, delayMs: number) {
+export function validatePage(page: CatalogPage<unknown>, delayMs: number) {
   if (!Number.isSafeInteger(delayMs)||delayMs<0||delayMs>MAX_DELAY_MS) throw new Error("invalid-delay");
   if (!Array.isArray(page.items) || page.items.length>25 || typeof page.done!=="boolean" ||
       (page.done?page.cursor!==null:typeof page.cursor!=="string"||!page.cursor||page.cursor.length>1024||page.items.length===0)) throw new Error("invalid-page");
@@ -251,8 +251,8 @@ export async function commitDirectoryPage(
   });
 }
 
-type FailureCode = "THROTTLED" | "NETWORK" | "SERVER" | "INVALID_PAGE" | "PERMISSION" | "AUTH";
-async function failCatalogRun(db: PrismaClient, lease: Lease, resource: Resource, code: FailureCode, retryAfterMs: number) {
+export type FailureCode = "THROTTLED" | "NETWORK" | "SERVER" | "INVALID_PAGE" | "PERMISSION" | "AUTH";
+export async function failCatalogRun(db: PrismaClient, lease: Lease, resource: Resource, code: FailureCode, retryAfterMs: number) {
   if (!["THROTTLED","NETWORK","SERVER","INVALID_PAGE","PERMISSION","AUTH"].includes(code)) throw new Error("invalid-error-code");
   return db.$transaction(async tx=>{
     const {run,now}=await fenced(tx,lease,resource);

@@ -12,11 +12,11 @@ export function retryHeader(value,now){
  const date=Date.parse(value);return Number.isFinite(date)?Math.max(0,date-now):0;
 }
 export function failure(code,delay=0){return {ok:false,code,delayMs:delay};}
-export async function fetchCatalogPage(send, query, parseResponse, expected, cursor){
+export async function fetchCatalogPage(send, query, parseResponse, expected, cursor, variables = {}){
  if(!/^gid:\/\/shopify\/Shop\/\d+$/.test(expected.shopifyShopId)||!/^gid:\/\/shopify\/AppInstallation\/\d+$/.test(expected.installationId)||!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(expected.domain))return failure("AUTH");
  if(cursor!==null&&(typeof cursor!=="string"||!cursor||cursor.length>1024))return failure("INVALID_PAGE");
  try{
-  const response=await send(query,{variables:{after:cursor},signal:AbortSignal.timeout(10000)});
+  const response=await send(query,{variables:{...variables,after:cursor},signal:AbortSignal.timeout(10000)});
   const delay=retryHeader(response.headers.get("Retry-After"),Date.now());
   if(response.status===429)return failure("THROTTLED",Math.max(2000,delay));
   if(response.status===401)return failure("AUTH");

@@ -107,6 +107,9 @@ model OrderItem {
   variantId String?
   sku String?
   quantity Int
+  originalUnitPrice Decimal? @db.Decimal(30, 12)
+  discountedTotal Decimal? @db.Decimal(30, 12)
+  currency String? @db.VarChar(3)
   order Order @relation(fields: [shopId, orderId], references: [shopId, id], onDelete: Cascade)
   @@id([shopId, id])
   @@index([shopId, orderId])
@@ -192,6 +195,7 @@ model SyncCheckpoint {
   runId String
   cursor String? @db.VarChar(1024)
   seenCursors String[] @default([])
+  orderWork Json?
   completed Boolean @default(false)
   run SyncRun @relation(fields: [shopId, runId], references: [shopId, id], onDelete: Cascade)
   @@id([shopId, runId])

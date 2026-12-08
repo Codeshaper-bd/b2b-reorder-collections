@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { recordUninstall } from "../app/modules/tenant/uninstall-inbox.server.ts";
 import { processDirectoryPage, processProductPage, processVariantPage } from "../app/modules/sync/product-worker.server.ts";
+import { enqueueOrders, processOrderSyncPage } from "../app/modules/sync/order-worker.server.ts";
 import { enqueueDirectoryRun, enqueueProducts, enqueueVariants, claimProductRun, claimVariantRun, commitProductPage, failProductRun } from "../app/modules/sync/persistence.server.ts";
 
 const product = (n, title = "Synthetic") => ({ id: "gid://shopify/Product/" + n, title });
@@ -284,6 +285,83 @@ test("directory workers resume independently and bind locations to companies wit
     assert.equal((await db.companyLocation.findUniqueOrThrow({ where: { shopId_id: { shopId, id: location.id } } })).name, location.name);
   } finally {
     await db.shop.deleteMany({ where: { id: { in: [shopId, otherShop] } } });
+    await db.$disconnect();
+  }
+});
+
+test("B2B worker resumes an interrupted line page before advancing the order cursor", async () => {
+  const url = new URL(process.env.DATABASE_URL);
+  assert.equal(url.pathname, "/b2b_test");
+  assert.ok(["localhost", "127.0.0.1"].includes(url.hostname));
+  const db = new PrismaClient();
+  const suffix = randomUUID();
+  const shopId = "orders-" + suffix;
+  const domain = shopId + ".myshopify.com";
+  const gid = (type, n) => "gid://shopify/" + type + "/" + n;
+  const shopifyShopId = gid("Shop", 901);
+  const installationId = gid("AppInstallation", 902);
+  const identity = { shopId, installationId };
+  const companyId = gid("Company", 903);
+  const locationId = gid("CompanyLocation", 904);
+  const orderId = gid("Order", 905);
+  const updatedAt = "2026-12-08T00:00:00Z";
+  const purchasingEntity = { __typename: "PurchasingCompany", company: { id: companyId }, location: { id: locationId } };
+  const money = amount => ({ shopMoney: { amount, currencyCode: "USD" } });
+  const header = { id: orderId, updatedAt, createdAt: updatedAt, name: "#905",
+    displayFinancialStatus: "PAID", purchasingEntity,
+    totalPriceSet: money("19.00"), totalOutstandingSet: money("0") };
+  const line = n => ({ id: gid("LineItem", n), quantity: 1, sku: null, variant: null,
+    originalUnitPriceSet: money("10.000000000001"), discountedTotalSet: money("9.50") });
+  const connection = (nodes, endCursor) => ({ nodes, pageInfo: { hasNextPage: endCursor !== null, endCursor } });
+  const response = fields => Response.json({ data: {
+    shop: { id: shopifyShopId, myshopifyDomain: domain },
+    currentAppInstallation: { id: installationId }, ...fields,
+  } });
+
+  try {
+    await db.shop.create({ data: { id: shopId, domain, shopifyShopId, installationId } });
+    await db.company.create({ data: { shopId, id: companyId, name: "Synthetic company" } });
+    await db.companyLocation.create({ data: { shopId, id: locationId, companyId, name: "Synthetic location" } });
+    const runId = await enqueueOrders(db, identity, "synthetic-order-sync");
+    const key = { shopId_id: { shopId, id: runId } };
+    const checkpoint = () => db.syncCheckpoint.findUniqueOrThrow({ where: { shopId_runId: { shopId, runId } } });
+    const step = async (variables, getResponse) => {
+      await db.syncThrottle.deleteMany({ where: { shopId } });
+      await db.syncRun.update({ where: key, data: { nextAttemptAt: new Date(0) } });
+      return processOrderSyncPage(db, identity, (_, options) => {
+        assert.deepEqual(options.variables, variables);
+        return getResponse();
+      }, runId);
+    };
+    const visibleOrders = () => db.order.count({ where: { shopId } });
+
+    assert.equal(await step({ after: null }, () => response({ orders: connection([header], "order-next") })), "page-committed");
+    assert.equal(await step({ orderId, after: null }, () => response({
+      order: { ...header, lineItems: connection([line(1)], "line-next") },
+    })), "page-committed");
+    assert.equal(await visibleOrders(), 0);
+    assert.equal((await checkpoint()).cursor, null);
+    assert.equal((await checkpoint()).orderWork.lineCursor, "line-next");
+
+    assert.equal(await step({ orderId, after: "line-next" }, () => new Response(null, { status: 503 })), "retry_wait");
+    assert.equal((await checkpoint()).orderWork.lineCursor, "line-next");
+    assert.equal(await visibleOrders(), 0);
+    assert.equal(await step({ orderId, after: "line-next" }, () => response({
+      order: { ...header, lineItems: connection([line(2)], null) },
+    })), "page-committed");
+    assert.equal(await visibleOrders(), 1);
+    const rows = await db.orderItem.findMany({ where: { shopId, orderId }, orderBy: { id: "asc" } });
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0].originalUnitPrice.toString(), "10.000000000001");
+    assert.equal(rows[0].discountedTotal.plus(rows[1].discountedTotal).toString(), "19");
+    assert.equal((await checkpoint()).cursor, "order-next");
+    assert.equal((await checkpoint()).orderWork, null);
+
+    assert.equal(await step({ after: "order-next" }, () => response({ orders: connection([], null) })), "completed");
+    assert.equal((await checkpoint()).completed, true);
+  } finally {
+    await db.order.deleteMany({ where: { shopId } });
+    await db.shop.deleteMany({ where: { id: shopId } });
     await db.$disconnect();
   }
 });

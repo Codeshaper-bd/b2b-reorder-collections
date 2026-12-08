@@ -12,7 +12,12 @@ const ordersQuery = `
   query SyncB2BOrders($after: String) {
     ${identity}
     orders(first: ${pageSize}, after: $after, sortKey: ID) {
-      nodes { id createdAt ${purchasingEntity} }
+      nodes {
+        id createdAt updatedAt name displayFinancialStatus
+        totalPriceSet { shopMoney { amount currencyCode } }
+        totalOutstandingSet { shopMoney { amount currencyCode } }
+        ${purchasingEntity}
+      }
       pageInfo { hasNextPage endCursor }
     }
   }
@@ -21,7 +26,7 @@ const linesQuery = `
   query SyncB2BOrderLines($orderId: ID!, $after: String) {
     ${identity}
     order(id: $orderId) {
-      id
+      id updatedAt
       ${purchasingEntity}
       lineItems(first: ${pageSize}, after: $after) {
         nodes {
@@ -92,17 +97,29 @@ function parseOrder(node) {
   }
   if (!validCompany(entity)) return { id, createdAt, classification: "unresolved" };
 
+  const total = parseMoney(node.totalPriceSet);
+  const outstanding = parseMoney(node.totalOutstandingSet, true);
+  if (!total || !outstanding || total.currencyCode !== outstanding.currencyCode ||
+      typeof node.name !== "string" || !node.name ||
+      (node.displayFinancialStatus !== null && typeof node.displayFinancialStatus !== "string") ||
+      typeof node.updatedAt !== "string" || !Number.isFinite(Date.parse(node.updatedAt))) return null;
+
   return {
     id, createdAt, classification: "b2b",
+    updatedAt: node.updatedAt,
+    name: node.name,
+    financialStatus: node.displayFinancialStatus ?? "UNKNOWN",
+    total,
+    outstanding,
     companyId: entity.company.id,
     locationId: entity.location.id,
   };
 }
 
-function parseMoney(value) {
+function parseMoney(value, signed = false) {
   const money = value?.shopMoney;
   if (typeof money?.amount !== "string" || money.amount.length > 64 ||
-      !/^\d+(?:\.\d+)?$/.test(money.amount) ||
+      !(signed ? /^-?\d+(?:\.\d+)?$/ : /^\d+(?:\.\d+)?$/).test(money.amount) ||
       typeof money.currencyCode !== "string" || !/^[A-Z]{3}$/.test(money.currencyCode)) return null;
   return { amount: money.amount, currencyCode: money.currencyCode };
 }
@@ -142,7 +159,7 @@ export function fetchOrderLinePage(send, expected, order, cursor) {
   const parse = (body, tenant, after) => parseResponse(body, tenant, after, data => {
     const result = data.order;
     const entity = result?.purchasingEntity;
-    if (result?.id !== order.id || !validCompany(entity) ||
+    if (result?.id !== order.id || result.updatedAt !== order.updatedAt || !validCompany(entity) ||
         entity.company.id !== order.companyId || entity.location.id !== order.locationId) return null;
     return result.lineItems;
   }, parseLine);

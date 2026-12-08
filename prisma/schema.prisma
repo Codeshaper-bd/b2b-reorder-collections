@@ -195,6 +195,7 @@ model SyncCheckpoint {
   runId String
   cursor String? @db.VarChar(1024)
   seenCursors String[] @default([])
+  orderWork Json?
   completed Boolean @default(false)
   run SyncRun @relation(fields: [shopId, runId], references: [shopId, id], onDelete: Cascade)
   @@id([shopId, runId])

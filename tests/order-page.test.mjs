@@ -13,9 +13,15 @@ const purchasingEntity = {
   company: { id: gid("Company") },
   location: { id: gid("CompanyLocation") },
 };
-const orderNode = { id: gid("Order"), createdAt: "2026-12-01T00:00:00Z", purchasingEntity };
+const updatedAt = "2026-12-01T01:00:00Z";
+const orderNode = {
+  id: gid("Order"), createdAt: "2026-12-01T00:00:00Z", updatedAt, purchasingEntity,
+  name: "#1001", displayFinancialStatus: "PAID",
+  totalPriceSet: { shopMoney: { amount: "20.690", currencyCode: "USD" } },
+  totalOutstandingSet: { shopMoney: { amount: "0", currencyCode: "USD" } },
+};
 const order = {
-  id: orderNode.id, classification: "b2b",
+  id: orderNode.id, updatedAt, classification: "b2b",
   companyId: purchasingEntity.company.id, locationId: purchasingEntity.location.id,
 };
 const money = (amount, currencyCode = "USD") => ({ shopMoney: { amount, currencyCode } });
@@ -34,7 +40,7 @@ const reply = (fields, installationId = tenant.installationId) => Response.json(
   },
 });
 const orderWithLines = (lines, override = {}) => ({
-  id: order.id, purchasingEntity, lineItems: lines, ...override,
+  id: order.id, updatedAt, purchasingEntity, lineItems: lines, ...override,
 });
 
 test("order page distinguishes B2B, retail, and unresolved entries", async () => {
@@ -50,7 +56,10 @@ test("order page distinguishes B2B, retail, and unresolved entries", async () =>
   }, tenant, "order-page-1");
   assert.equal(result.ok, true);
   assert.deepEqual(result.page.items.map(item => item.classification), ["b2b", "retail", "retail", "unresolved"]);
-  assert.deepEqual(result.page.items[0], { ...order, createdAt: orderNode.createdAt });
+  assert.deepEqual(result.page.items[0], {
+    ...order, createdAt: orderNode.createdAt, name: orderNode.name, financialStatus: "PAID",
+    total: orderNode.totalPriceSet.shopMoney, outstanding: orderNode.totalOutstandingSet.shopMoney,
+  });
   assert.equal(result.page.cursor, "order-page-2");
 });
 
@@ -76,6 +85,7 @@ test("wrong installation, wrong order, or changed company location returns no li
   const cases = [
     [orderWithLines(connection([line])), gid("AppInstallation", 2), "AUTH"],
     [orderWithLines(connection([line]), { id: gid("Order", 2) }), tenant.installationId, "INVALID_PAGE"],
+    [orderWithLines(connection([line]), { updatedAt: "2026-12-02T01:00:00Z" }), tenant.installationId, "INVALID_PAGE"],
     [orderWithLines(connection([line]), {
       purchasingEntity: { ...purchasingEntity, location: { id: gid("CompanyLocation", 2) } },
     }), tenant.installationId, "INVALID_PAGE"],

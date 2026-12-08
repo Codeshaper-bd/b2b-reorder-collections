@@ -1,8 +1,8 @@
-import type { PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import { lockIdentity } from "./persistence.server.ts";
 
 type Money = { amount: string; currencyCode: string };
-type Line = {
+export type OrderLine = {
   id: string;
   variantId: string | null;
   sku: string | null;
@@ -10,7 +10,7 @@ type Line = {
   originalUnitPrice: Money;
   discountedTotal: Money;
 };
-type OrderSnapshot = {
+export type OrderSnapshot = {
   id: string;
   companyId: string;
   locationId: string;
@@ -19,11 +19,11 @@ type OrderSnapshot = {
   financialStatus: string;
   total: Money;
   outstanding: Money;
-  lines: Line[];
+  lines: OrderLine[];
 };
 
-function validMoney(money: Money, currency: string, integerDigits: number, scale: number) {
-  const pattern = new RegExp(`^\\d{1,${integerDigits}}(?:\\.\\d{1,${scale}})?$`);
+function validMoney(money: Money, currency: string, integerDigits: number, scale: number, signed = false) {
+  const pattern = new RegExp(`^${signed ? "-?" : ""}\\d{1,${integerDigits}}(?:\\.\\d{1,${scale}})?$`);
   return money?.currencyCode === currency && typeof money.amount === "string" &&
     pattern.test(money.amount);
 }
@@ -39,11 +39,7 @@ function validText(value: string) {
 }
 
 // Publish only a fully assembled order. The worker owns line pagination and checkpointing.
-export async function persistCompleteOrder(
-  db: PrismaClient,
-  identity: { shopId: string; installationId: string },
-  snapshot: OrderSnapshot,
-) {
+function validateCompleteOrder(snapshot: OrderSnapshot) {
   const { id, companyId, locationId, name, orderedAt, financialStatus, total, outstanding, lines } = snapshot;
   const currency = total?.currencyCode;
   if (!validId(id, "Order") || !validId(companyId, "Company") ||
@@ -51,7 +47,7 @@ export async function persistCompleteOrder(
       !validText(financialStatus) || !financialStatus || !(orderedAt instanceof Date) ||
       !Number.isFinite(orderedAt.getTime()) || typeof currency !== "string" ||
       !/^[A-Z]{3}$/.test(currency) || !validMoney(total, currency, 16, 4) ||
-      !validMoney(outstanding, currency, 16, 4) || !Array.isArray(lines)) {
+      !validMoney(outstanding, currency, 16, 4, true) || !Array.isArray(lines)) {
     throw new Error("invalid-order");
   }
 
@@ -68,37 +64,51 @@ export async function persistCompleteOrder(
     seen.add(line.id);
   }
 
-  const { shopId } = identity;
+  return { currency, seen };
+}
+
+export async function writeCompleteOrder(tx: Prisma.TransactionClient, shopId: string, snapshot: OrderSnapshot) {
+  const { currency, seen } = validateCompleteOrder(snapshot);
+  const { id, companyId, locationId, name, orderedAt, financialStatus, total, outstanding, lines } = snapshot;
+  const location = await tx.companyLocation.findUnique({
+    where: { shopId_id: { shopId, id: locationId } },
+    select: { companyId: true },
+  });
+  if (location?.companyId !== companyId) return "unresolved";
+
+  const foreignLine = await tx.orderItem.findFirst({
+    where: { shopId, id: { in: [...seen] }, orderId: { not: id } },
+    select: { id: true },
+  });
+  if (foreignLine) throw new Error("order-line-owner-mismatch");
+
+  const order = { locationId, name, orderedAt, financialStatus, currency,
+    total: total.amount, outstanding: outstanding.amount };
+  await tx.order.upsert({
+    where: { shopId_id: { shopId, id } },
+    create: { shopId, id, ...order },
+    update: order,
+  });
+  for (const line of lines) {
+    const values = { variantId: line.variantId, sku: line.sku, quantity: line.quantity, currency,
+      originalUnitPrice: line.originalUnitPrice.amount, discountedTotal: line.discountedTotal.amount };
+    await tx.orderItem.upsert({
+      where: { shopId_id: { shopId, id: line.id } },
+      create: { shopId, id: line.id, orderId: id, ...values },
+      update: values,
+    });
+  }
+  return "persisted";
+}
+
+export async function persistCompleteOrder(
+  db: PrismaClient,
+  identity: { shopId: string; installationId: string },
+  snapshot: OrderSnapshot,
+) {
+  validateCompleteOrder(snapshot);
   return db.$transaction(async tx => {
     await lockIdentity(tx, identity);
-    const location = await tx.companyLocation.findUnique({
-      where: { shopId_id: { shopId, id: locationId } },
-      select: { companyId: true },
-    });
-    if (location?.companyId !== companyId) return "unresolved";
-
-    const foreignLine = await tx.orderItem.findFirst({
-      where: { shopId, id: { in: [...seen] }, orderId: { not: id } },
-      select: { id: true },
-    });
-    if (foreignLine) throw new Error("order-line-owner-mismatch");
-
-    const order = { locationId, name, orderedAt, financialStatus, currency,
-      total: total.amount, outstanding: outstanding.amount };
-    await tx.order.upsert({
-      where: { shopId_id: { shopId, id } },
-      create: { shopId, id, ...order },
-      update: order,
-    });
-    for (const line of lines) {
-      const values = { variantId: line.variantId, sku: line.sku, quantity: line.quantity, currency,
-        originalUnitPrice: line.originalUnitPrice.amount, discountedTotal: line.discountedTotal.amount };
-      await tx.orderItem.upsert({
-        where: { shopId_id: { shopId, id: line.id } },
-        create: { shopId, id: line.id, orderId: id, ...values },
-        update: values,
-      });
-    }
-    return "persisted";
+    return writeCompleteOrder(tx, identity.shopId, snapshot);
   });
 }

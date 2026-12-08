@@ -1,21 +1,30 @@
 import db from "../../db.server";
 import { authenticateTenantContext } from "../tenant/auth.server";
-import { enqueueProducts, enqueueVariants } from "./persistence.server";
-import { processProductPage, processVariantPage } from "./product-worker.server";
+import { enqueueDirectoryRun, enqueueProducts, enqueueVariants, type DirectoryResource } from "./persistence.server";
+import { processDirectoryPage, processProductPage, processVariantPage } from "./product-worker.server";
 import { canUseDevImport, DEV_IMPORT_KEY } from "./dev-import-policy.mjs";
 
 type Context = Awaited<ReturnType<typeof authenticateTenantContext>>;
+function directoryImport(resource: DirectoryResource) {
+  const enqueue: typeof enqueueProducts = (db, identity, key) => enqueueDirectoryRun(db, identity, resource, key);
+  const process: typeof processVariantPage = (db, identity, send, runId) =>
+    processDirectoryPage(db, identity, send, resource, runId);
+  return { key: "dev-directory-import-v1", intent: "import-directory-page", enqueue, process };
+}
+
 const imports = {
   products: { key: DEV_IMPORT_KEY, intent: "import-product-page", enqueue: enqueueProducts, process: processProductPage },
   variants: { key: "dev-variant-import-v1", intent: "import-variant-page", enqueue: enqueueVariants, process: processVariantPage },
+  companies: directoryImport("companies"),
+  locations: directoryImport("locations"),
 } as const;
 type Resource = keyof typeof imports;
-export function devImportEnabled(context: Context) {
-  return canUseDevImport(process.env,context.domain,context.scope);
+export function devImportEnabled(context: Context, resource: Resource = "products") {
+  return canUseDevImport(process.env,context.domain,context.scope,resource);
 }
 
 export async function devImportStatus(context: Context, resource: Resource = "products") {
-  if (!devImportEnabled(context)) return null;
+  if (!devImportEnabled(context, resource)) return null;
   const { shopId, installationId } = context.identity;
   const run = await db.syncRun.findUnique({
     where:{shopId_installationId_resource_idempotencyKey:{shopId,installationId,resource,idempotencyKey:imports[resource].key}},
@@ -28,7 +37,7 @@ export async function devImportStatus(context: Context, resource: Resource = "pr
 async function runDevImport(request: Request, resource: Resource) {
   if (request.method !== "POST") throw new Response("Method not allowed",{status:405});
   const context = await authenticateTenantContext(request);
-  if (!devImportEnabled(context)) throw new Response("Import unavailable",{status:403});
+  if (!devImportEnabled(context, resource)) throw new Response("Import unavailable",{status:403});
   const config = imports[resource];
   const form = await request.formData();
   if (form.get("intent") !== config.intent) throw new Response("Invalid action",{status:400});
@@ -52,4 +61,8 @@ export function runDevProductImport(request: Request) {
 
 export function runDevVariantImport(request: Request) {
   return runDevImport(request, "variants");
+}
+
+export function runDevDirectoryImport(request: Request, resource: DirectoryResource) {
+  return runDevImport(request, resource);
 }

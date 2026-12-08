@@ -16,7 +16,7 @@ export function devImportActionOrigins(env: NodeJS.ProcessEnv): string[] {
   if (
     env.NODE_ENV !== "development" ||
     env.CODESPACES !== "true" ||
-    env.B2B_DEV_PRODUCT_IMPORT !== "1"
+    (env.B2B_DEV_PRODUCT_IMPORT !== "1" && env.B2B_DEV_DIRECTORY_IMPORT !== "1")
   ) {
     return [];
   }

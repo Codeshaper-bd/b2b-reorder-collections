@@ -1,4 +1,6 @@
-// Minimal company/location query contracts. No transport, contacts, credentials or database writes.
+import { fetchCatalogPage, failure } from "../sync/catalog-transport.mjs";
+
+// Company and location identifiers and names are the only fields requested.
 export const DIRECTORY_QUERIES = Object.freeze({"companies":"query SyncCompanies($after: String) { shop { id myshopifyDomain } currentAppInstallation { id } companies(first: 25, after: $after, sortKey: ID) { nodes { id name } pageInfo { hasNextPage endCursor } } }","locations":"query SyncCompanyLocations($after: String) { shop { id myshopifyDomain } currentAppInstallation { id } companyLocations(first: 25, after: $after, sortKey: ID) { nodes { id name company { id name } } pageInfo { hasNextPage endCursor } } }"});
 function obj(v){return v!==null&&typeof v==="object"&&!Array.isArray(v)?v:null;}
 function gid(v,kind){return typeof v==="string"&&v.length<=128&&new RegExp("^gid://shopify/"+kind+"/[0-9]+$").test(v);}
@@ -31,4 +33,10 @@ export function parseDirectoryPage(raw,kind,expected,previousCursor){
   items.push({id:node.id,name:node.name,companyId:company.id,companyName:company.name});
  }
  return {ok:true,page:{items,cursor,done}};
+}
+
+export function fetchDirectoryPage(send, kind, expected, cursor) {
+  if (kind !== "companies" && kind !== "locations") return Promise.resolve(failure("INVALID_PAGE"));
+  return fetchCatalogPage(send, DIRECTORY_QUERIES[kind],
+    (body, identity, after) => parseDirectoryPage(body, kind, identity, after), expected, cursor);
 }

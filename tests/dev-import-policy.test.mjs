@@ -13,3 +13,17 @@ test("development import is opt-in and limited to one approved store",()=>{
  assert.equal(canUseDevImport(env,shop,"read_orders"),false);
  assert.equal(canUseDevImport(env,shop,"not_read_products"),false);
 });
+
+test("directory import requires its own opt-in and read_companies scope", () => {
+  const directoryEnv = { ...env, B2B_DEV_PRODUCT_IMPORT: "0", B2B_DEV_DIRECTORY_IMPORT: "1" };
+  for (const resource of ["companies", "locations"]) {
+    assert.equal(canUseDevImport(directoryEnv, shop, "read_companies", resource), true);
+    assert.equal(canUseDevImport(env, shop, "read_companies", resource), false);
+    assert.equal(canUseDevImport(directoryEnv, shop, "read_products", resource), false);
+    assert.equal(canUseDevImport(directoryEnv, shop, "read_customers", resource), false);
+    assert.equal(canUseDevImport({ ...directoryEnv, NODE_ENV: "production" }, shop, "read_companies", resource), false);
+    assert.equal(canUseDevImport(directoryEnv, "foreign.myshopify.com", "read_companies", resource), false);
+  }
+  assert.equal(canUseDevImport(directoryEnv, shop, "read_products"), false);
+  assert.equal(canUseDevImport(directoryEnv, shop, "read_products", "variants"), false);
+});

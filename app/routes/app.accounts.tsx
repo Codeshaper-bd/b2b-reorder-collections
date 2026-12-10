@@ -45,7 +45,7 @@ export default function Account() {
               <s-table-header>Total</s-table-header><s-table-header>Outstanding</s-table-header>
             </s-table-header-row>
             <s-table-body>{account.orders.map(order => <s-table-row key={order.id}>
-              <s-table-cell>{order.name}</s-table-cell><s-table-cell>{new Date(order.orderedAt).toISOString().slice(0, 10)}</s-table-cell>
+              <s-table-cell><s-link href={`/app/orders?order=${encodeURIComponent(order.id)}`}>{order.name}</s-link></s-table-cell><s-table-cell>{new Date(order.orderedAt).toISOString().slice(0, 10)}</s-table-cell>
               <s-table-cell>{order.location.name}</s-table-cell><s-table-cell>{order.financialStatus}</s-table-cell>
               <s-table-cell>{order.currency} {order.total}</s-table-cell><s-table-cell>{order.currency} {order.outstanding}</s-table-cell>
             </s-table-row>)}</s-table-body>

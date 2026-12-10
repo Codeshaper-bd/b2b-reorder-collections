@@ -43,6 +43,7 @@ export default function Index() {
             <s-paragraph>Observed dates describe imported records. Older history or orders outside granted access may be unavailable.</s-paragraph>
           </s-stack>
         ) : <PendingData>Order history coverage has not been verified. Shopify limits order access to the most recent 60 days by default.</PendingData>}
+        <s-link href="/app/orders">View orders</s-link>
         <s-link href="/app/order-sync">Order sync activity</s-link>
       </AdminSection>
       <AdminSection heading="Product catalog">

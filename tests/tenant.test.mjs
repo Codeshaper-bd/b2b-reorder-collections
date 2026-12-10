@@ -54,3 +54,23 @@ test("overview counts and account details bind every read to the authenticated t
   assert.equal(calls.at(-1).skip,25);
   await assert.rejects(repo.companyAccount(companyId,1001),e=>e.status===400);
 });
+
+test("order history, lines and sync activity never query a foreign tenant or installation", async () => {
+  const calls = [];
+  const orderId = "gid://shopify/Order/1";
+  const findMany = async query => {calls.push(query);return [];};
+  const fixture = {
+    shop:{findUnique:async ({where})=>where.domain?{id:"a"}:{installationId:"installation-a"}},
+    order:{findMany,findUnique:async ({where})=>where.shopId_id.id===orderId && where.shopId_id.shopId==="a"
+      ?{id:orderId,name:"#1",currency:"USD",total:1,outstanding:0}:null},
+    orderItem:{findMany},syncRun:{findMany},
+  };
+  const repo=await scopedRepository(fixture,"a.myshopify.com");
+  assert.equal((await repo.listOrdersPage(1)).hasNextPage,false);
+  assert.equal(await repo.orderLinesPage("gid://shopify/Order/2",1),null);
+  assert.equal((await repo.orderLinesPage(orderId,2)).hasPreviousPage,true);
+  await repo.syncActivity();
+  assert.deepEqual(calls.map(query=>query.where),[{shopId:"a"},{shopId:"a",orderId},{shopId:"a",installationId:"installation-a"}]);
+  assert.equal(calls[1].skip,25);
+  await assert.rejects(repo.listOrdersPage(1001),e=>e.status===400);
+});

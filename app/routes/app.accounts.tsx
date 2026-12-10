@@ -1,5 +1,5 @@
 import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
-import { useLoaderData, useNavigation, useSearchParams } from "react-router";
+import { isRouteErrorResponse, useLoaderData, useNavigation, useRouteError, useSearchParams } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticateTenant } from "../modules/tenant/auth.server";
 import { AdminPage, AdminSection } from "../components/native-admin";
@@ -61,6 +61,19 @@ export default function Account() {
       <AdminSection heading="Workspace"><s-link href="/app/companies">Back to company directory</s-link></AdminSection>
     </AdminPage>
   );
+}
+
+export function ErrorBoundary() {
+  const error = useRouteError();
+  if (isRouteErrorResponse(error) && [400, 404].includes(error.status)) {
+    return <AdminPage heading="Company account unavailable">
+      <AdminSection heading={error.status === 404 ? "Record not found" : "Invalid request"}>
+        <s-paragraph>Check the selected record or page and try again.</s-paragraph>
+        <s-link href="/app/companies">Back to company directory</s-link>
+      </AdminSection>
+    </AdminPage>;
+  }
+  return boundary.error(error);
 }
 
 export const headers: HeadersFunction = (args) => boundary.headers(args);

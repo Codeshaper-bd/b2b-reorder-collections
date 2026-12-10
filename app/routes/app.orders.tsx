@@ -1,5 +1,5 @@
 import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
-import { useLoaderData, useNavigation, useSearchParams } from "react-router";
+import { isRouteErrorResponse, useLoaderData, useNavigation, useRouteError, useSearchParams } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticateTenantContext } from "../modules/tenant/auth.server";
 import { AdminPage, AdminSection } from "../components/native-admin";
@@ -64,11 +64,26 @@ export default function Orders() {
         {pagination.limitReached && <s-paragraph>Preview limit reached.</s-paragraph>}
       </AdminSection>
       <AdminSection heading="Workspace">
-        {detail && <s-link href="/app/orders">All orders</s-link>}
-        <s-link href="/app/order-sync">Sync activity</s-link>
+        <s-stack direction="inline" gap="base">
+          {detail && <s-link href="/app/orders">All orders</s-link>}
+          <s-link href="/app/order-sync">Sync activity</s-link>
+        </s-stack>
       </AdminSection>
     </AdminPage>
   );
+}
+
+export function ErrorBoundary() {
+  const error = useRouteError();
+  if (isRouteErrorResponse(error) && [400, 404].includes(error.status)) {
+    return <AdminPage heading="Order unavailable">
+      <AdminSection heading={error.status === 404 ? "Record not found" : "Invalid request"}>
+        <s-paragraph>Check the selected record or page and try again.</s-paragraph>
+        <s-link href="/app/orders">Back to orders</s-link>
+      </AdminSection>
+    </AdminPage>;
+  }
+  return boundary.error(error);
 }
 
 export const headers: HeadersFunction = (args) => boundary.headers(args);

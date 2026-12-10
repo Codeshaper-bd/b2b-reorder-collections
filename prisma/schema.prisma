@@ -206,3 +206,18 @@ model SyncThrottle {
   nextEligibleAt DateTime
   shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
 }
+
+// Privacy requests survive uninstall until a reviewed processor fulfills them.
+model PrivacyEvent {
+  dedupKey String
+  observedGeneration String
+  topic String
+  shop String
+  shopifyShopId String
+  customerId String?
+  requestId String?
+  orderGids String[]
+  receivedAt DateTime @default(now())
+  @@id([dedupKey, observedGeneration])
+  @@index([shopifyShopId, receivedAt])
+}

@@ -16,6 +16,10 @@ Issue #48. Candidate spike only. The buyer feature requires B2B-015 and B2B-003 
 
 Run `node --test tests/buyer-account-probe.test.mjs` to verify the synthetic responses. The 50-row probe limit is intentionally fail-closed; the production extension needs cursor pagination and navigation states.
 
+## Observed dev-store catalog fixture (2026-12-10)
+
+Shopify Admin displayed an active Demo Wholesale Catalog assigned to one synthetic company location, USD currency and a 20% decrease. The Minimal Snowboard base price was USD 885.95 and the catalog displayed USD 708.76, which equals the 20% adjustment. This provides an independent expected price for the contextual API test. The Codespace was still starting, so the API response and buyer session are unverified.
+
 ## Dev-store acceptance still required
 
 1. Install and place a preview-only full-page customer account extension after human review of protected data and required scopes.
@@ -24,7 +28,7 @@ Run `node --test tests/buyer-account-probe.test.mjs` to verify the synthetic res
 4. With separately approved draft-order scope, compare a calculation-only result with the catalog and payment/tax context. Do not create, send or complete orders.
 5. Record only counts, match flags, errors by category and review evidence. No customer IDs, contact fields or tokens in logs.
 
-Blockers: no customer-account extension placement or buyer session has yet been verified; no live contextual price comparison or draft calculation has been performed. Existing dev-store Admin read evidence does not prove buyer permissions. No new scopes, protected-data approval or app deployment is part of this PR.
+Blockers: no customer-account extension placement or buyer session has yet been verified; the Admin catalog fixture is verified but no live contextual API price comparison or draft calculation has been performed. Existing dev-store Admin read evidence does not prove buyer permissions. No new scopes, protected-data approval or app deployment is part of this PR.
 
 ## Shopify references
 

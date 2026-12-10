@@ -45,6 +45,7 @@ model Shop {
   syncThrottle SyncThrottle?
   companies Company[]
   products Product[]
+  redactedOrders RedactedOrder[]
 }
 model Company {
   shopId String
@@ -218,6 +219,14 @@ model PrivacyEvent {
   requestId String?
   orderGids String[]
   receivedAt DateTime @default(now())
+  processedAt DateTime?
   @@id([dedupKey, observedGeneration])
   @@index([shopifyShopId, receivedAt])
+}
+
+model RedactedOrder {
+  shopId String
+  digest String
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  @@id([shopId, digest])
 }

@@ -76,7 +76,7 @@ export default function Companies() {
             <s-table-body>
               {rows.map(row => (
                 <s-table-row key={row.id}>
-                  <s-table-cell>{row.name}</s-table-cell>
+                  <s-table-cell>{locations ? row.name : <s-link href={`/app/accounts?company=${encodeURIComponent(row.id)}`}>{row.name}</s-link>}</s-table-cell>
                   {locations && <s-table-cell>{row.companyName}</s-table-cell>}
                   <s-table-cell>{row.id}</s-table-cell>
                 </s-table-row>

@@ -32,3 +32,25 @@ test("order history coverage reads only completed runs for the current tenant in
  assert.equal(await repo.orderHistoryCoverage(),null);
  assert.deepEqual(calls[0].where, {shopId:"a",installationId:"installation-a",resource:"orders",status:"completed",checkpoint:{is:{completed:true}}});
 });
+
+test("overview counts and account details bind every read to the authenticated tenant", async () => {
+  const calls = [];
+  const companyId = "gid://shopify/Company/1";
+  const foreignId = "gid://shopify/Company/2";
+  const count = async query => {calls.push(query);return 3;};
+  const findMany = async query => {calls.push(query);return [];};
+  const fixture = {
+    shop:{findUnique:async()=>({id:"a"})},
+    $transaction:async queries=>Promise.all(queries),
+    company:{count,findUnique:async ({where})=>where.shopId_id.id===companyId && where.shopId_id.shopId==="a"?{id:companyId,name:"Synthetic"}:null},
+    companyLocation:{count,findMany},product:{count},productVariant:{count},order:{count,findMany},orderItem:{count},
+  };
+  const repo=await scopedRepository(fixture,"a.myshopify.com");
+  assert.deepEqual(await repo.workspaceOverview(),{companies:3,locations:3,products:3,variants:3,orders:3,lineItems:3});
+  assert.ok(calls.every(query=>query.where.shopId==="a"));
+  assert.equal(await repo.companyAccount(foreignId,1),null);
+  assert.equal((await repo.companyAccount(companyId,2)).hasPreviousPage,true);
+  assert.deepEqual(calls.at(-1).where,{shopId:"a",location:{companyId,shopId:"a"}});
+  assert.equal(calls.at(-1).skip,25);
+  await assert.rejects(repo.companyAccount(companyId,1001),e=>e.status===400);
+});

@@ -10,6 +10,39 @@ export async function scopedRepository(db: PrismaClient, authenticatedShop: stri
   const shopId = shop.id;
   // No raw client, arbitrary filters, or caller-controlled tenant IDs are exposed.
   return Object.freeze({
+    workspaceOverview: async () => {
+      const [companies, locations, products, variants, orders, lineItems] = await db.$transaction([
+        db.company.count({ where: { shopId } }),
+        db.companyLocation.count({ where: { shopId } }),
+        db.product.count({ where: { shopId } }),
+        db.productVariant.count({ where: { shopId, missingFromCatalog: false } }),
+        db.order.count({ where: { shopId } }),
+        db.orderItem.count({ where: { shopId } }),
+      ]);
+      return { companies, locations, products, variants, orders, lineItems };
+    },
+    companyAccount: async (companyId: string, page: number) => {
+      if (!/^gid:\/\/shopify\/Company\/\d+$/.test(companyId) ||
+          !Number.isSafeInteger(page) || page < 1 || page > 1000) {
+        throw new Response("Invalid account query", { status: 400 });
+      }
+      const company = await db.company.findUnique({
+        where: { shopId_id: { shopId, id: companyId } }, select: { name: true, id: true },
+      });
+      if (!company) return null;
+      const [locations, orders] = await db.$transaction([
+        db.companyLocation.findMany({ where: { shopId, companyId }, select: { id: true, name: true },
+          orderBy: { id: "asc" }, skip: (page - 1) * 25, take: 26 }),
+        db.order.findMany({ where: { shopId, location: { companyId, shopId } },
+          select: { id: true, name: true, orderedAt: true, financialStatus: true, currency: true, total: true,
+            outstanding: true, location: { select: { name: true } } },
+          orderBy: [{ orderedAt: "desc" }, { id: "asc" }], skip: (page - 1) * 25, take: 26 }),
+      ]);
+      return { company, locations: locations.slice(0, 25), orders: orders.slice(0, 25).map(order => ({
+        ...order, total: order.total.toString(), outstanding: order.outstanding.toString(),
+      })), hasPreviousPage: page > 1, hasNextPage: page < 1000 && (locations.length > 25 || orders.length > 25),
+        limitReached: page === 1000 && (locations.length > 25 || orders.length > 25) };
+    },
     listCompanies: () => db.company.findMany({ where: { shopId }, take: 100, orderBy: { id: "asc" } }),
     listCompanyDirectory: async (page: number, view: "companies" | "locations") => {
       if (!Number.isSafeInteger(page) || page < 1 || page > 1000 ||

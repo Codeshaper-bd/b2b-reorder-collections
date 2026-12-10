@@ -1,7 +1,7 @@
 import { delayFromCost, failure, fetchCatalogPage } from "./catalog-transport.mjs";
 
 const pageSize = 25;
-const identity = "shop { id myshopifyDomain } currentAppInstallation { id }";
+const identity = "shop { id myshopifyDomain } currentAppInstallation { id accessScopes { handle } }";
 const purchasingEntity = `
   purchasingEntity {
     __typename
@@ -66,6 +66,11 @@ function parseResponse(body, expected, cursor, selectConnection, parseItem) {
   if (shop?.id !== expected.shopifyShopId || shop?.myshopifyDomain !== expected.domain ||
       currentAppInstallation?.id !== expected.installationId) return failure("AUTH");
 
+  const scopes = currentAppInstallation.accessScopes;
+  if (!Array.isArray(scopes) || scopes.some(scope => typeof scope?.handle !== "string")) return failure("INVALID_PAGE");
+  if (!scopes.some(scope => scope.handle === "read_orders")) return failure("PERMISSION");
+  const historyAccess = scopes.some(scope => scope.handle === "read_all_orders") ? "extended" : "standard";
+
   const connection = selectConnection(body.data);
   const { nodes, pageInfo } = connection ?? {};
   if (!Array.isArray(nodes) || nodes.length > pageSize ||
@@ -84,7 +89,7 @@ function parseResponse(body, expected, cursor, selectConnection, parseItem) {
     ids.add(item.id);
     items.push(item);
   }
-  return { ok: true, page: { items, cursor: next, done } };
+  return { ok: true, page: { items, cursor: next, done, historyAccess } };
 }
 
 function parseOrder(node) {

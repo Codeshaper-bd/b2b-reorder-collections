@@ -16,7 +16,7 @@ type OrderHeader = Omit<OrderSnapshot, "orderedAt" | "lines"> & {
   createdAt: string;
   updatedAt: string;
 };
-type Page<T> = { items: T[]; cursor: string | null; done: boolean };
+type Page<T> = { items: T[]; cursor: string | null; done: boolean; historyAccess: string };
 type Work = {
   orders: OrderHeader[];
   nextOrderCursor: string | null;
@@ -33,7 +33,7 @@ export function enqueueOrders(db: PrismaClient, identity: Identity, key: string)
 }
 
 async function commitStep(
-  db: PrismaClient, lease: Lease, work: Work, finishedLinePage: boolean, delayMs: number,
+  db: PrismaClient, lease: Lease, work: Work, finishedLinePage: boolean, delayMs: number, historyAccess: string,
 ) {
   return db.$transaction(async tx => {
     const { run, checkpoint } = await fenced(tx, lease, "orders");
@@ -41,12 +41,17 @@ async function commitStep(
     if (!work.lastOrderPage && checkpoint.seenCursors.includes(work.nextOrderCursor!)) {
       throw new Error("repeated-cursor");
     }
+    // A legacy run without scope evidence cannot prove historical coverage.
+    const access = run.pageCount === 0 ? historyAccess : run.orderHistoryAccess;
+    if (access && access !== historyAccess) throw new Error("order-history-scope-changed");
+    let publishedAt: Date | null = null;
     if (finishedLinePage) {
       const { id, companyId, locationId, name, createdAt, financialStatus, total, outstanding } = work.orders[0];
-      await writeCompleteOrder(tx, shopId, {
+      const outcome = await writeCompleteOrder(tx, shopId, {
         id, companyId, locationId, name, orderedAt: new Date(createdAt),
         financialStatus, total, outstanding, lines: work.lines,
       });
+      if (outcome !== "unresolved") publishedAt = new Date(createdAt);
       work = { ...work, orders: work.orders.slice(1), lineCursor: null, seenLineCursors: [], lines: [] };
     }
 
@@ -71,6 +76,12 @@ async function commitStep(
       where: { shopId_id: { shopId, id: run.id } },
       data: {
         status: completed ? "completed" : blocked ? "blocked" : "queued",
+        orderHistoryAccess: access,
+        ...(publishedAt ? {
+          orderHistoryCount: { increment: 1 },
+          orderHistoryOldestAt: !run.orderHistoryOldestAt || publishedAt < run.orderHistoryOldestAt ? publishedAt : run.orderHistoryOldestAt,
+          orderHistoryNewestAt: !run.orderHistoryNewestAt || publishedAt > run.orderHistoryNewestAt ? publishedAt : run.orderHistoryNewestAt,
+        } : {}),
         attempts: 0, pageCount: { increment: 1 }, nextAttemptAt: clock.now,
         leaseId: null, leaseUntil: null, safeErrorCode: blocked ? "page-limit" : null,
       },
@@ -95,7 +106,7 @@ async function processStep(
     return commitStep(db, lease, {
       orders, nextOrderCursor: result.page.cursor, lastOrderPage: result.page.done,
       lineCursor: null, seenLineCursors: [], lines: [],
-    }, false, result.delayMs);
+    }, false, result.delayMs, result.page.historyAccess);
   }
 
   const result: Result<OrderLine> = await fetchOrderLinePage(send, shop, work.orders[0], work.lineCursor);
@@ -109,7 +120,7 @@ async function processStep(
   return commitStep(db, lease, {
     ...work, lines, lineCursor: page.cursor,
     seenLineCursors: page.done ? work.seenLineCursors : [...work.seenLineCursors, page.cursor!],
-  }, page.done, delayMs);
+  }, page.done, delayMs, page.historyAccess);
 }
 
 // One request per lease. Staged lines and the cursor move together in the fenced commit.
@@ -133,6 +144,9 @@ export async function processOrderSyncPage(
       domain: shop.domain, shopifyShopId: shop.shopifyShopId, installationId: identity.installationId,
     }, checkpoint.orderWork as Work | null);
   } catch (error) {
+    if (error instanceof Error && error.message === "order-history-scope-changed") {
+      return failCatalogRun(db, lease, "orders", "PERMISSION", 0);
+    }
     if (error instanceof Error && ["invalid-page", "invalid-delay", "invalid-order", "invalid-order-line",
       "repeated-cursor", "order-line-owner-mismatch"].includes(error.message)) {
       return failCatalogRun(db, lease, "orders", "INVALID_PAGE", 0);

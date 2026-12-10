@@ -51,6 +51,17 @@ export async function scopedRepository(db: PrismaClient, authenticatedShop: stri
         limitReached: page === 1000 && rows.length > 50 };
     },
     getVariant: (id: string) => db.productVariant.findUnique({ where: { shopId_id: { shopId, id } } }),
+    orderHistoryCoverage: async () => {
+      const installation = await db.shop.findUnique({ where: { id: shopId }, select: { installationId: true } });
+      if (!installation?.installationId) return null;
+      return db.syncRun.findFirst({
+        where: { shopId, installationId: installation.installationId, resource: "orders", status: "completed",
+          checkpoint: { is: { completed: true } } },
+        orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+        select: { updatedAt: true, orderHistoryAccess: true, orderHistoryOldestAt: true,
+          orderHistoryNewestAt: true, orderHistoryCount: true },
+      });
+    },
     getOrder: (id: string) => db.order.findUnique({ where: { shopId_id: { shopId, id } } }),
     getOrderItem: (id: string) => db.orderItem.findUnique({ where: { shopId_id: { shopId, id } } }),
     getPaymentSchedule: (id: string) => db.paymentSchedule.findUnique({ where: { shopId_id: { shopId, id } } }),

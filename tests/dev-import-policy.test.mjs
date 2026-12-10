@@ -27,3 +27,12 @@ test("directory import requires its own opt-in and read_companies scope", () => 
   assert.equal(canUseDevImport(directoryEnv, shop, "read_products"), false);
   assert.equal(canUseDevImport(directoryEnv, shop, "read_products", "variants"), false);
 });
+
+test("order import requires an independent opt-in and read_orders", () => {
+  assert.equal(canUseDevImport(env, shop, "read_orders", "orders"), false);
+  const orderEnv = { ...env, B2B_DEV_ORDER_IMPORT: "1" };
+  assert.equal(canUseDevImport(orderEnv, shop, "read_orders", "orders"), true);
+  assert.equal(canUseDevImport(orderEnv, shop, "read_products", "orders"), false);
+  assert.equal(canUseDevImport(orderEnv, "other.myshopify.com", "read_orders", "orders"), false);
+  assert.equal(canUseDevImport({ ...orderEnv, NODE_ENV: "production" }, shop, "read_orders", "orders"), false);
+});

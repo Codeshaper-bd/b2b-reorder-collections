@@ -1,23 +1,35 @@
 import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
+import { useLoaderData } from "react-router";
 import { authenticateTenant } from "../modules/tenant/auth.server";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { AdminPage, AdminSection, PendingData } from "../components/native-admin";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  await authenticateTenant(request);
-  return null;
+  const repository = await authenticateTenant(request);
+  return { coverage: await repository.orderHistoryCoverage() };
 };
 
 export default function Index() {
+  const { coverage } = useLoaderData<typeof loader>();
   return (
     <AdminPage heading="B2B Reorder & Collections">
       <AdminSection heading="Workspace overview">
         <s-paragraph>Your merchant workspace is connected.</s-paragraph>
       </AdminSection>
       <AdminSection heading="Data synchronization">
-        <PendingData>
-          Synchronization is not yet configured. Order history and payment schedule data are not available in this workspace yet.
-        </PendingData>
+        {coverage?.orderHistoryAccess ? (
+          <s-stack gap="base">
+            <s-paragraph>Last completed order scan: {new Date(coverage.updatedAt).toISOString().slice(0, 10)} (UTC).</s-paragraph>
+            <s-paragraph>{coverage.orderHistoryAccess === "standard"
+              ? "Shopify grants access to the most recent 60 days of orders by default."
+              : "Extended order history access was verified during this scan."}</s-paragraph>
+            <s-paragraph>Imported B2B orders in this scan: {coverage.orderHistoryCount}.</s-paragraph>
+            {coverage.orderHistoryOldestAt && coverage.orderHistoryNewestAt &&
+              <s-paragraph>Observed order dates: {new Date(coverage.orderHistoryOldestAt).toISOString().slice(0, 10)} to {new Date(coverage.orderHistoryNewestAt).toISOString().slice(0, 10)} (UTC).</s-paragraph>}
+            <s-paragraph>Observed dates describe imported records. Older history or orders outside granted access may be unavailable.</s-paragraph>
+          </s-stack>
+        ) : <PendingData>Order history coverage has not been verified. Shopify limits order access to the most recent 60 days by default.</PendingData>}
+        <s-link href="/app/order-sync">Order sync activity</s-link>
       </AdminSection>
       <AdminSection heading="Product catalog">
         <s-paragraph>View products stored in your workspace. Catalog synchronization is not yet active.</s-paragraph>

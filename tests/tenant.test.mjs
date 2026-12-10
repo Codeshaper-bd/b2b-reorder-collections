@@ -21,3 +21,14 @@ test('unknown or malformed authenticated shop fails closed',async()=>{
   await assert.rejects(scopedRepository(db,domain),e=>e.status===403);
  }
 });
+
+test("order history coverage reads only completed runs for the current tenant installation", async () => {
+ const calls = [];
+ const fixture = {
+  shop: {findUnique: async ({where}) => where.domain ? {id:"a"} : {installationId:"installation-a"}},
+  syncRun: {findFirst: async query => {calls.push(query);return null;}},
+ };
+ const repo = await scopedRepository(fixture,"a.myshopify.com");
+ assert.equal(await repo.orderHistoryCoverage(),null);
+ assert.deepEqual(calls[0].where, {shopId:"a",installationId:"installation-a",resource:"orders",status:"completed",checkpoint:{is:{completed:true}}});
+});

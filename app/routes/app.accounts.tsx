@@ -29,9 +29,10 @@ export default function Account() {
       <AdminSection heading="Locations">
         {account.locations.length ? (
           <s-table>
-            <s-table-header-row><s-table-header listSlot="primary">Location</s-table-header><s-table-header>Shopify ID</s-table-header></s-table-header-row>
+            <s-table-header-row><s-table-header listSlot="primary">Location</s-table-header><s-table-header>Shopify ID</s-table-header><s-table-header>Reorder cadence</s-table-header></s-table-header-row>
             <s-table-body>{account.locations.map(location => <s-table-row key={location.id}>
               <s-table-cell>{location.name}</s-table-cell><s-table-cell>{location.id}</s-table-cell>
+              <s-table-cell><s-link href={`/app/reorder-cadence?location=${encodeURIComponent(location.id)}`}>View cadence</s-link></s-table-cell>
             </s-table-row>)}</s-table-body>
           </s-table>
         ) : <s-paragraph>No locations on this page.</s-paragraph>}

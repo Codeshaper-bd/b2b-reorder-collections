@@ -5,6 +5,7 @@ import { render } from "preact";
 import { useEffect, useState, useRef, useCallback } from "preact/hooks";
 import { QuickOrder } from "./QuickOrder.jsx";
 import { QuotePreview } from "./QuotePreview.jsx";
+import { SuggestedBasket } from "./SuggestedBasket.jsx";
 import { buyerContext, getOrderPage, getOrderLines, checkAvailability, isValidQuantity, setQuantity } from "./buyer-reorder.mjs";
 
 const api = /** @type {import("@shopify/ui-extensions/customer-account.page.render").Api} */ (/** @type {unknown} */ (shopify));
@@ -47,7 +48,8 @@ function LocationReorder({ buyer }) {
   const [selected, setSelected] = useState(null);
   const [busy, setBusy] = useState(false);
   const [quickBusy, setQuickBusy] = useState(false);
-  const blocked = busy || quickBusy;
+  const [suggestionBusy, setSuggestionBusy] = useState(false);
+  const blocked = busy || quickBusy || suggestionBusy;
   const [error, setError] = useState("");
   const requestRef = useRef(0);
   const cursorHistory = useRef(new Set());
@@ -137,13 +139,22 @@ function LocationReorder({ buyer }) {
       {history?.nextCursor && <s-button disabled={blocked} onClick={() => loadOrders(history)}>Load more orders</s-button>}
     </s-section>
     <QuickOrder buyer={buyer} readBuyer={read} query={(document, options) => api.query(document, options)}
-      disabled={busy} onBusyChange={setQuickBusy} onAuthorizationLost={() => {
+      disabled={busy || suggestionBusy} onBusyChange={setQuickBusy} onAuthorizationLost={() => {
         setHistory(null);
         setBasket([]);
         setSelected(null);
       }} onApply={items => {
         setBasket(items);
         setSelected({ name: "Quick order" });
+      }} />
+    <SuggestedBasket buyer={buyer} readBuyer={read} query={(document, options) => api.query(document, options)}
+      disabled={busy || quickBusy} onBusyChange={setSuggestionBusy} onAuthorizationLost={() => {
+        setHistory(null);
+        setBasket([]);
+        setSelected(null);
+      }} onApply={items => {
+        setBasket(items);
+        setSelected({ name: "Suggested reorder" });
       }} />
     {selected && <s-section heading={`Basket from ${selected.name}`}>
       <s-banner tone="info">Review your quantities. Current company catalog availability, pricing and checkout totals will need confirmation before ordering.</s-banner>

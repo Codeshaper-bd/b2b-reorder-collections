@@ -49,6 +49,11 @@ export const linesQuery = `query OrderLines($orderId: ID!, $after: String) {
   }
 }`;
 
+export const suggestionOrdersQuery = ordersQuery.replace("query LocationOrders", "query SuggestionOrders")
+  .replace("id name processedAt", "id name processedAt financialStatus cancelledAt totalPrice { amount currencyCode }");
+export const paidSuggestionLinesQuery = linesQuery.replace("query OrderLines", "query SuggestionLines")
+  .replace("    id\n", "    id processedAt financialStatus cancelledAt totalPrice { amount currencyCode }\n");
+
 export const availabilityQuery = `query ReorderAvailability($ids: [ID!]!) {
   nodes(ids: $ids) {
     ... on ProductVariant { id availableForSale }
@@ -142,9 +147,20 @@ function assertOrder(order, context, expectedId) {
       entity.location?.id !== context.locationId) throw new Error("Order authorization unavailable");
 }
 
-export async function getOrderPage(fetcher, context, after = null) {
+function suggestionEligibility(order) {
+  const processedAt = Date.parse(order.processedAt);
+  const amount = order.totalPrice?.amount;
+  if (!Number.isFinite(processedAt) || !Object.hasOwn(order, "financialStatus") ||
+      !Object.hasOwn(order, "cancelledAt") || (order.cancelledAt !== null && typeof order.cancelledAt !== "string") ||
+      typeof amount !== "string" || !/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(amount)) {
+    throw new Error("Incomplete purchase evidence");
+  }
+  return order.financialStatus === "PAID" && order.cancelledAt === null && /[1-9]/.test(amount);
+}
+
+export async function getOrderPage(fetcher, context, after = null, forSuggestion = false) {
   const locationName = await verifyLocation(fetcher, context);
-  const { companyLocation } = await accountQuery(fetcher, ordersQuery, { locationId: context.locationId, after });
+  const { companyLocation } = await accountQuery(fetcher, forSuggestion ? suggestionOrdersQuery : ordersQuery, { locationId: context.locationId, after });
   if (companyLocation?.id !== context.locationId) throw new Error("Location response mismatch");
   const page = connection(companyLocation.orders, after);
   const seen = new Set();
@@ -154,7 +170,7 @@ export async function getOrderPage(fetcher, context, after = null) {
       throw new Error("Invalid order response");
     }
     seen.add(order.id);
-    return { id: order.id, name: order.name, processedAt: order.processedAt };
+    return { id: order.id, name: order.name, processedAt: order.processedAt, ...(forSuggestion ? { eligible: suggestionEligibility(order) } : {}) };
   });
   return { locationName, orders, nextCursor: page.cursor };
 }
@@ -175,7 +191,7 @@ function normalizeLine(line) {
   };
 }
 
-export async function getOrderLines(fetcher, context, orderId) {
+export async function getOrderLines(fetcher, context, orderId, expectedPurchase = null) {
   if (!gid(orderId, "Order")) throw new Error("Invalid order");
   const lines = [];
   const seen = new Set();
@@ -183,8 +199,9 @@ export async function getOrderLines(fetcher, context, orderId) {
   let after = null;
   for (let page = 0; page < maxPages; page++) {
     await verifyLocation(fetcher, context);
-    const { order } = await accountQuery(fetcher, linesQuery, { orderId, after });
+    const { order } = await accountQuery(fetcher, expectedPurchase ? paidSuggestionLinesQuery : linesQuery, { orderId, after });
     assertOrder(order, context, orderId);
+    if (expectedPurchase && (!suggestionEligibility(order) || order.processedAt !== expectedPurchase.processedAt)) throw new Error("Purchase evidence changed");
     const result = connection(order.lineItems, after);
     for (const raw of result.nodes) {
       const line = normalizeLine(raw);

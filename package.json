@@ -15,7 +15,7 @@
     "shopify": "shopify",
     "prisma": "prisma",
     "vite": "vite",
-    "typecheck": "prisma generate && react-router typegen && tsc --noEmit",
+    "typecheck": "prisma generate && react-router typegen && tsc --noEmit && npm run typecheck --workspace buyer-reorder",
     "test": "node --test tests/*.test.mjs"
   },
   "type": "module",

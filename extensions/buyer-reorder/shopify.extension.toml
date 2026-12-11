@@ -1,0 +1,13 @@
+api_version = "2026-10"
+
+[[extensions]]
+name = "Buyer reorder"
+handle = "buyer-reorder"
+type = "ui_extension"
+
+[[extensions.targeting]]
+module = "./src/Extension.jsx"
+target = "customer-account.page.render"
+
+[extensions.capabilities]
+api_access = true

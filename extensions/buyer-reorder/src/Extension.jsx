@@ -4,6 +4,7 @@ import "@shopify/ui-extensions/preact";
 import { render } from "preact";
 import { useEffect, useState, useRef, useCallback } from "preact/hooks";
 import { QuickOrder } from "./QuickOrder.jsx";
+import { QuotePreview } from "./QuotePreview.jsx";
 import { buyerContext, getOrderPage, getOrderLines, checkAvailability, isValidQuantity, setQuantity } from "./buyer-reorder.mjs";
 
 const api = /** @type {import("@shopify/ui-extensions/customer-account.page.render").Api} */ (/** @type {unknown} */ (shopify));
@@ -164,6 +165,8 @@ function LocationReorder({ buyer }) {
           </s-stack>
         </s-box>)}
       </s-stack>
+      <QuotePreview key={JSON.stringify(basket.map(line => [line.id, line.variantId, line.quantity, line.status]))}
+        buyer={buyer} basket={basket} readBuyer={read} getToken={() => api.sessionToken.get()} disabled={blocked} />
     </s-section>}
   </s-page>;
 }

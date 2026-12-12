@@ -44,7 +44,7 @@ function page(id, hasNextPage, {domain=identity.domain, updatedAt=asOf.toISOStri
 
 test("reads each installment page and preserves remaining balance", async () => {
   const cursors = [];
-  const rows = await fetchSchedules(async (_, {variables})=>{
+  const { rows } = await fetchSchedules(async (_, {variables})=>{
     cursors.push(variables.after);
     return variables.after ? page(2,false) : page(1,true);
   },identity,order);

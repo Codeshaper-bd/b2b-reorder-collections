@@ -1,17 +1,24 @@
 import type { PrismaClient } from "@prisma/client";
 import { lockIdentity } from "../sync/persistence.server.ts";
 import { MAX_ORDERS, MAX_SCHEDULES, summarizeReceivables } from "./aging.mjs";
+import { previewPaymentReminders, reminderDisputeState } from "./reminder-preview.mjs";
 import { fetchSchedules } from "./schedules.mjs";
+
+const disputeSelect = { reminderDisputeHeld: true, reminderDisputeInstallationId: true } as const;
 
 export async function readReceivables(db: PrismaClient, identity: Identity, asOf: Date) {
   const orders = await db.order.findMany({
     where:{shopId:identity.shopId,outstanding:{gt:0}}, orderBy:[{orderedAt:"desc"},{id:"asc"}], take:MAX_ORDERS+1,
-    select:{id:true,name:true,outstanding:true,currency:true,schedules:{
+    select:{id:true,name:true,outstanding:true,currency:true,...disputeSelect,schedules:{
       where:{verifiedInstallationId:identity.installationId},orderBy:{id:"asc"},take:MAX_SCHEDULES+1,
       select:{dueAt:true,completedAt:true,currency:true,balanceDue:true,verifiedAt:true},
     }},
   });
-  return summarizeReceivables(orders,asOf);
+  const report = summarizeReceivables(orders, asOf);
+  return {
+    ...report,
+    disputes: Object.fromEntries(orders.map(order => [order.id, reminderDisputeState(order, identity.installationId)])),
+  };
 }
 
 export function devScheduleRefreshEnabled(env: NodeJS.ProcessEnv, domain: string, scope: string) {
@@ -25,17 +32,28 @@ export function devScheduleRefreshEnabled(env: NodeJS.ProcessEnv, domain: string
 type Identity = {shopId:string; installationId:string; domain:string};
 type Send = (query: string, options: {variables:{id:string;after:string|null};tries:number;signal:AbortSignal}) => Promise<Response>;
 
-export async function refreshSchedules(db: PrismaClient, identity: Identity, orderId: string, send: Send) {
+export async function setReminderDispute(db: PrismaClient, identity: Identity, orderId: string, held: boolean) {
+  if (!/^gid:\/\/shopify\/Order\/\d{1,30}$/.test(orderId)) throw new Error("invalid-order");
+  await db.$transaction(async tx => {
+    await lockIdentity(tx, identity);
+    await tx.order.update({
+      where: { shopId_id: { shopId: identity.shopId, id: orderId } },
+      data: { reminderDisputeHeld: held, reminderDisputeInstallationId: identity.installationId },
+    });
+  });
+}
+
+export async function refreshSchedules(db: PrismaClient, identity: Identity, orderId: string, send: Send, captureSandbox = false) {
   if (!/^gid:\/\/shopify\/Order\/\d{1,30}$/.test(orderId)) throw new Error("invalid-order");
   const key = {shopId:identity.shopId,id:orderId};
-  const read = {where:{shopId_id:key},select:{id:true,locationId:true,outstanding:true,currency:true,schedulesVerifiedAt:true}} as const;
+  const read = {where:{shopId_id:key},select:{id:true,name:true,locationId:true,outstanding:true,currency:true,schedulesVerifiedAt:true,...disputeSelect}} as const;
   const [order,shop] = await Promise.all([
     db.order.findUnique(read),
     db.shop.findUnique({where:{id:identity.shopId},select:{shopifyShopId:true,domain:true,installationId:true}}),
   ]);
   if (!order || !shop?.shopifyShopId || shop.domain!==identity.domain || shop.installationId!==identity.installationId) throw new Error("schedule-identity");
-  const rows = await fetchSchedules(send,{...identity,shopifyShopId:shop.shopifyShopId},order);
-  await db.$transaction(async tx=>{
+  const { rows, accountUrl } = await fetchSchedules(send,{...identity,shopifyShopId:shop.shopifyShopId},order);
+  const snapshot = await db.$transaction(async tx=>{
     const verifiedAt = await lockIdentity(tx,identity);
     const current = await tx.order.findUnique(read);
     if (!current || current.locationId!==order.locationId || current.currency!==order.currency ||
@@ -48,5 +66,34 @@ export async function refreshSchedules(db: PrismaClient, identity: Identity, ord
     await tx.paymentSchedule.deleteMany({where:{shopId:identity.shopId,orderId}});
     if (rows.length) await tx.paymentSchedule.createMany({data:rows.map(row=>({...row,shopId:identity.shopId,orderId,verifiedAt,verifiedInstallationId:identity.installationId}))});
     await tx.order.update({where:{shopId_id:key},data:{schedulesVerifiedAt:verifiedAt}});
+    const disputeState = reminderDisputeState(current, identity.installationId);
+    const preview = previewPaymentReminders(current, rows, verifiedAt, disputeState === "cleared");
+    const paymentInstructions = `Sign in to your store customer account, open order ${current.name}, and select Pay now if available.`;
+    let capturedCount = 0;
+    if (captureSandbox && preview.drafts.length) {
+      const capture = await tx.paymentReminderCapture.createMany({
+        data: preview.drafts.map(draft => ({
+          shopId: identity.shopId,
+          installationId: identity.installationId,
+          orderId,
+          scheduleId: draft.id,
+          phase: draft.phase,
+          subject: draft.subject,
+          body: [draft.body, paymentInstructions, accountUrl].filter(Boolean).join("\n"),
+          capturedAt: verifiedAt,
+        })),
+        skipDuplicates: true,
+      });
+      capturedCount = capture.count;
+    }
+    return {
+      preview: {
+        ...preview,
+        paymentInstructions: preview.drafts.length ? paymentInstructions : null,
+        accountUrl: preview.drafts.length ? accountUrl : null,
+      },
+      capturedCount,
+    };
   });
+  return snapshot;
 }

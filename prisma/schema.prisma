@@ -96,7 +96,10 @@ model Order {
   location CompanyLocation @relation(fields: [shopId, locationId], references: [shopId, id], onDelete: Restrict)
   items OrderItem[]
   schedules PaymentSchedule[]
+  reminderCaptures PaymentReminderCapture[]
   schedulesVerifiedAt DateTime?
+  reminderDisputeHeld Boolean?
+  reminderDisputeInstallationId String?
   @@id([shopId, id])
   @@index([shopId, orderedAt])
   @@index([shopId, locationId])
@@ -213,4 +216,18 @@ model SyncThrottle {
   shopId String @id
   nextEligibleAt DateTime
   shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+}
+
+model PaymentReminderCapture {
+  shopId String
+  installationId String
+  orderId String
+  scheduleId String
+  phase String
+  subject String
+  body String
+  capturedAt DateTime
+  order Order @relation(fields: [shopId, orderId], references: [shopId, id], onDelete: Cascade)
+
+  @@id([shopId, orderId, installationId, scheduleId, phase])
 }

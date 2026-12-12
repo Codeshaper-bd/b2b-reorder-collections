@@ -4,7 +4,7 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import db from "../db.server";
 import { AdminPage, AdminSection } from "../components/native-admin";
 import { authenticateTenantContext } from "../modules/tenant/auth.server";
-import { devScheduleRefreshEnabled, readReceivables, refreshSchedules } from "../modules/receivables/repository.server";
+import { devScheduleRefreshEnabled, readReceivables, refreshSchedules, setReminderDispute } from "../modules/receivables/repository.server";
 
 import { previewPaymentReminders } from "../modules/receivables/reminder-preview.mjs";
 
@@ -27,13 +27,18 @@ export async function action({request}: ActionFunctionArgs) {
   const form = await request.formData();
   const order = form.get("order");
   const intent = form.get("intent");
-  if ((intent !== "refresh-schedules" && intent !== "preview-reminder") || typeof order !== "string") throw new Response("Invalid request",{status:400});
+  if (typeof intent !== "string" || !["refresh-schedules", "preview-reminder", "hold-dispute", "clear-dispute"].includes(intent) || typeof order !== "string") throw new Response("Invalid request",{status:400});
   try {
-    const { order: verifiedOrder, rows, verifiedAt } = await refreshSchedules(db,{...context.identity,domain:context.domain},order,(query,options)=>context.admin.graphql(query,options));
+    const identity = { ...context.identity, domain: context.domain };
+    if (intent === "hold-dispute" || intent === "clear-dispute") {
+      await setReminderDispute(db, identity, order, intent === "hold-dispute");
+      return { ok: true, preview: null, message: "Reminder dispute status saved." };
+    }
+    const { order: verifiedOrder, rows, verifiedAt, disputeState } = await refreshSchedules(db,identity,order,(query,options)=>context.admin.graphql(query,options));
     const preview = intent === "preview-reminder"
-      ? previewPaymentReminders(verifiedOrder, rows, verifiedAt, form.get("dispute-cleared") === "yes")
+      ? previewPaymentReminders(verifiedOrder, rows, verifiedAt, disputeState === "cleared")
       : null;
-    return {ok:true, preview};
+    return {ok:true, preview, message: "Schedule snapshot refreshed."};
   } catch { return {ok:false}; }
 }
 
@@ -64,7 +69,7 @@ export default function Receivables() {
       </s-section>)}
     </AdminSection>}
     {report.rows.length>0 && <AdminSection heading="Open orders">
-      {result && <s-banner tone={result.ok?"success":"critical"}>{result.ok?"Schedule snapshot refreshed.":"Schedule refresh unavailable. Verify order sync, currency and access scopes."}</s-banner>}
+      {result && <s-banner tone={result.ok?"success":"critical"}>{result.ok?result.message:"Action unavailable. Verify order sync, currency and access scopes."}</s-banner>}
       <s-table><s-table-header-row><s-table-header listSlot="primary">Order</s-table-header><s-table-header>Outstanding</s-table-header><s-table-header>Aging status</s-table-header>{refreshEnabled&&<s-table-header>Dev refresh</s-table-header>}</s-table-header-row>
         <s-table-body>{report.rows.map(row=><s-table-row key={row.id}>
           <s-table-cell><s-link href={`/app/orders?order=${encodeURIComponent(row.id)}`}>{row.name}</s-link></s-table-cell>
@@ -73,7 +78,9 @@ export default function Receivables() {
             <input type="hidden" name="order" value={row.id}/>
             <s-stack gap="small">
               <button type="submit" name="intent" value="refresh-schedules" disabled={navigation.state !== "idle"}>Refresh schedules</button>
-              <label><input type="checkbox" name="dispute-cleared" value="yes" /> No open dispute</label>
+              <s-text>{report.disputes[row.id] === "cleared" ? "No open dispute" : report.disputes[row.id] === "held" ? "Dispute hold" : "Dispute status unreviewed"}</s-text>
+              {report.disputes[row.id] !== "held" && <button type="submit" name="intent" value="hold-dispute" disabled={navigation.state !== "idle"}>Pause for dispute</button>}
+              {report.disputes[row.id] !== "cleared" && <button type="submit" name="intent" value="clear-dispute" disabled={navigation.state !== "idle"}>Confirm no open dispute</button>}
               <button type="submit" name="intent" value="preview-reminder" disabled={navigation.state !== "idle"}>Preview reminder</button>
             </s-stack>
           </Form></s-table-cell>}

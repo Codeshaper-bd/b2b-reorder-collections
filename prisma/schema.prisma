@@ -97,6 +97,8 @@ model Order {
   items OrderItem[]
   schedules PaymentSchedule[]
   schedulesVerifiedAt DateTime?
+  reminderDisputeHeld Boolean?
+  reminderDisputeInstallationId String?
   @@id([shopId, id])
   @@index([shopId, orderedAt])
   @@index([shopId, locationId])

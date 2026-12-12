@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { previewPaymentReminders } from "../app/modules/receivables/reminder-preview.mjs";
+import { previewPaymentReminders, reminderDisputeState } from "../app/modules/receivables/reminder-preview.mjs";
 
 const asOf = new Date("2026-12-12T23:55:00Z");
 const order = { outstanding: "15", currency: "USD" };
@@ -32,4 +32,13 @@ test("ignores paid and far-future installments, and fails closed on missing or m
     [{ ...schedule("currency", "2026-12-11", "15"), currency: "CAD" }],
     [{ ...schedule("complete", "2026-12-11", "15"), completedAt: asOf }],
   ]) assert.deepEqual(previewPaymentReminders(order, rows, asOf, true), { status: "unverified", drafts: [] });
+});
+
+test("dispute state stays on hold until explicitly cleared in the current installation", () => {
+  const held = { reminderDisputeInstallationId: "install-a", reminderDisputeHeld: true };
+  const cleared = { ...held, reminderDisputeHeld: false };
+  assert.equal(reminderDisputeState({}, "install-a"), "unreviewed");
+  assert.equal(reminderDisputeState(held, "install-a"), "held");
+  assert.equal(reminderDisputeState(cleared, "install-a"), "cleared");
+  assert.equal(reminderDisputeState(cleared, "install-b"), "unreviewed");
 });

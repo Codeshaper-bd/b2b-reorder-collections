@@ -7,6 +7,12 @@ const templates = {
   overdue: "Payment is overdue",
 };
 
+export function reminderDisputeState(order, installationId) {
+  if (!installationId || order.reminderDisputeInstallationId !== installationId) return "unreviewed";
+  if (order.reminderDisputeHeld === true) return "held";
+  return order.reminderDisputeHeld === false ? "cleared" : "unreviewed";
+}
+
 export function previewPaymentReminders(order, schedules, asOf, disputeCleared) {
   if (disputeCleared !== true) return { status: "dispute-hold", drafts: [] };
   const outstanding = moneyUnits(order.outstanding.toString());

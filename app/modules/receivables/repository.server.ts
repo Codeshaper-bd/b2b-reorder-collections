@@ -35,7 +35,7 @@ export async function refreshSchedules(db: PrismaClient, identity: Identity, ord
   ]);
   if (!order || !shop?.shopifyShopId || shop.domain!==identity.domain || shop.installationId!==identity.installationId) throw new Error("schedule-identity");
   const rows = await fetchSchedules(send,{...identity,shopifyShopId:shop.shopifyShopId},order);
-  await db.$transaction(async tx=>{
+  const verifiedAt = await db.$transaction(async tx=>{
     const verifiedAt = await lockIdentity(tx,identity);
     const current = await tx.order.findUnique(read);
     if (!current || current.locationId!==order.locationId || current.currency!==order.currency ||
@@ -48,5 +48,7 @@ export async function refreshSchedules(db: PrismaClient, identity: Identity, ord
     await tx.paymentSchedule.deleteMany({where:{shopId:identity.shopId,orderId}});
     if (rows.length) await tx.paymentSchedule.createMany({data:rows.map(row=>({...row,shopId:identity.shopId,orderId,verifiedAt,verifiedInstallationId:identity.installationId}))});
     await tx.order.update({where:{shopId_id:key},data:{schedulesVerifiedAt:verifiedAt}});
+    return verifiedAt;
   });
+  return { order, rows, verifiedAt };
 }

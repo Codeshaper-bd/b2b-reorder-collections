@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { orderRedactionDigest } from "../tenant/redaction.server.ts";
 import { lockIdentity } from "./persistence.server.ts";
 
 type Money = { amount: string; currencyCode: string };
@@ -70,6 +71,7 @@ function validateCompleteOrder(snapshot: OrderSnapshot) {
 export async function writeCompleteOrder(tx: Prisma.TransactionClient, shopId: string, snapshot: OrderSnapshot) {
   const { currency, seen } = validateCompleteOrder(snapshot);
   const { id, companyId, locationId, name, orderedAt, financialStatus, total, outstanding, lines } = snapshot;
+  if (await tx.redactedOrder.findUnique({ where: { shopId_digest: { shopId, digest: orderRedactionDigest(shopId, id) } } })) return "unresolved";
   const location = await tx.companyLocation.findUnique({
     where: { shopId_id: { shopId, id: locationId } },
     select: { companyId: true },

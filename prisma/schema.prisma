@@ -183,6 +183,10 @@ model SyncRun {
   updatedAt DateTime @default(now()) @updatedAt
   pageCount Int @default(0)
   safeErrorCode String?
+  orderHistoryAccess String?
+  orderHistoryOldestAt DateTime?
+  orderHistoryNewestAt DateTime?
+  orderHistoryCount Int @default(0)
   shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
   checkpoint SyncCheckpoint?
   @@id([shopId, id])

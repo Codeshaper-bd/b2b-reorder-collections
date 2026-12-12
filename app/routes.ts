@@ -9,6 +9,7 @@ export default [
     route("products", "routes/app.products.tsx"),
     route("variants", "routes/app.variants.tsx"),
     route("companies", "routes/app.companies.tsx"),
+    route("order-sync", "routes/app.order-sync.tsx"),
   ]),
   route("webhooks/app/uninstalled", "routes/webhooks.app.uninstalled.tsx"),
   route("webhooks/app/scopes_update", "routes/webhooks.app.scopes_update.tsx"),

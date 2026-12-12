@@ -35,7 +35,7 @@ const connection = (nodes, endCursor = null) => ({
 const reply = (fields, installationId = tenant.installationId) => Response.json({
   data: {
     shop: { id: tenant.shopifyShopId, myshopifyDomain: tenant.domain },
-    currentAppInstallation: { id: installationId },
+    currentAppInstallation: { id: installationId, accessScopes: [{ handle: "read_orders" }] },
     ...fields,
   },
 });
@@ -77,7 +77,7 @@ test("line pages bind to their order and retain decimals and deleted variants", 
       originalUnitPrice: { amount: "12.345", currencyCode: "USD" },
       discountedTotal: { amount: "20.690", currencyCode: "USD" },
     }],
-    done: true, cursor: null,
+    done: true, cursor: null, historyAccess: "standard",
   });
 });
 
@@ -125,4 +125,24 @@ test("the shared transport rejects partial GraphQL responses and honors throttli
   }), tenant, null);
   assert.equal(partial.code, "PERMISSION");
   assert.equal(partial.page, undefined);
+});
+
+test("order history access is verified from the installation response", async () => {
+  for (const [handles, expected] of [
+    [["read_orders"], "standard"],
+    [["read_orders", "read_all_orders"], "extended"],
+    [["read_all_orders"], null],
+    [[], null],
+  ]) {
+    const result = await fetchOrderPage(() => reply({
+      orders: connection([]),
+      currentAppInstallation: { id: tenant.installationId, accessScopes: handles.map(handle => ({ handle })) },
+    }), tenant, null);
+    if (expected) assert.equal(result.page.historyAccess, expected);
+    else assert.equal(result.code, "PERMISSION");
+  }
+  const missing = await fetchOrderPage(() => reply({
+    orders: connection([]), currentAppInstallation: { id: tenant.installationId },
+  }), tenant, null);
+  assert.equal(missing.code, "INVALID_PAGE");
 });

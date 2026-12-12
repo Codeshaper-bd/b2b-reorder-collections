@@ -2,6 +2,7 @@ import db from "../../db.server";
 import { authenticateTenantContext } from "../tenant/auth.server";
 import { enqueueDirectoryRun, enqueueProducts, enqueueVariants, type DirectoryResource } from "./persistence.server";
 import { processDirectoryPage, processProductPage, processVariantPage } from "./product-worker.server";
+import { enqueueOrders, processOrderSyncPage } from "./order-worker.server";
 import { canUseDevImport, DEV_IMPORT_KEY } from "./dev-import-policy.mjs";
 
 type Context = Awaited<ReturnType<typeof authenticateTenantContext>>;
@@ -17,6 +18,7 @@ const imports = {
   variants: { key: "dev-variant-import-v1", intent: "import-variant-page", enqueue: enqueueVariants, process: processVariantPage },
   companies: directoryImport("companies"),
   locations: directoryImport("locations"),
+  orders: { key: "dev-order-import-v1", intent: "import-order-page", enqueue: enqueueOrders, process: processOrderSyncPage },
 } as const;
 type Resource = keyof typeof imports;
 export function devImportEnabled(context: Context, resource: Resource = "products") {
@@ -65,4 +67,8 @@ export function runDevVariantImport(request: Request) {
 
 export function runDevDirectoryImport(request: Request, resource: DirectoryResource) {
   return runDevImport(request, resource);
+}
+
+export function runDevOrderImport(request: Request) {
+  return runDevImport(request, "orders");
 }

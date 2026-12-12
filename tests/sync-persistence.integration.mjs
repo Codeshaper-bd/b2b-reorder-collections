@@ -315,7 +315,7 @@ test("B2B worker resumes an interrupted line page before advancing the order cur
   const connection = (nodes, endCursor) => ({ nodes, pageInfo: { hasNextPage: endCursor !== null, endCursor } });
   const response = fields => Response.json({ data: {
     shop: { id: shopifyShopId, myshopifyDomain: domain },
-    currentAppInstallation: { id: installationId }, ...fields,
+    currentAppInstallation: { id: installationId, accessScopes: [{ handle: "read_orders" }] }, ...fields,
   } });
 
   try {
@@ -359,6 +359,11 @@ test("B2B worker resumes an interrupted line page before advancing the order cur
 
     assert.equal(await step({ after: "order-next" }, () => response({ orders: connection([], null) })), "completed");
     assert.equal((await checkpoint()).completed, true);
+    const coverage = await db.syncRun.findUniqueOrThrow({ where: key });
+    assert.equal(coverage.orderHistoryAccess, "standard");
+    assert.equal(coverage.orderHistoryCount, 1);
+    assert.equal(coverage.orderHistoryOldestAt.toISOString(), new Date(updatedAt).toISOString());
+    assert.equal(coverage.orderHistoryNewestAt.toISOString(), new Date(updatedAt).toISOString());
   } finally {
     await db.order.deleteMany({ where: { shopId } });
     await db.shop.deleteMany({ where: { id: shopId } });

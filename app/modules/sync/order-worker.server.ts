@@ -1,4 +1,5 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
+import { orderRedactionDigest } from "../tenant/redaction.server.ts";
 import { fetchOrderLinePage, fetchOrderPage } from "./order-page.mjs";
 import { writeCompleteOrder, type OrderLine, type OrderSnapshot } from "./order-persistence.server.ts";
 import {
@@ -54,6 +55,16 @@ async function commitStep(
       if (outcome !== "unresolved") publishedAt = new Date(createdAt);
       work = { ...work, orders: work.orders.slice(1), lineCursor: null, seenLineCursors: [], lines: [] };
     }
+
+    // Do not stage redacted order identifiers or lines, even on a new scan.
+    const redacted = await tx.redactedOrder.findMany({
+      where: { shopId, digest: { in: work.orders.map(order => orderRedactionDigest(shopId, order.id)) } },
+      select: { digest: true },
+    });
+    const digests = new Set(redacted.map(row => row.digest));
+    const firstRedacted = work.orders[0] && digests.has(orderRedactionDigest(shopId, work.orders[0].id));
+    work = { ...work, orders: work.orders.filter(order => !digests.has(orderRedactionDigest(shopId, order.id))),
+      ...(firstRedacted ? { lineCursor: null, seenLineCursors: [], lines: [] } : {}) };
 
     const orderPageDone = work.orders.length === 0;
     const completed = orderPageDone && work.lastOrderPage;

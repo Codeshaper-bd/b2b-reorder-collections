@@ -35,6 +35,7 @@ function database({ companyId = snapshot.companyId, foreignLine = null, installa
           return [{ now: new Date() }];
         },
         uninstallEvent: { fields: { deliveries: 0 }, count: async () => 0 },
+        redactedOrder: { findUnique: async () => null },
         companyLocation: { findUnique: async ({ where }) => {
           assert.equal(locked, true);
           assert.deepEqual(where.shopId_id, { shopId: identity.shopId, id: snapshot.locationId });

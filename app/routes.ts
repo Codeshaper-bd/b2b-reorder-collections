@@ -13,6 +13,7 @@ export default [
     route("order-sync", "routes/app.order-sync.tsx"),
     route("orders", "routes/app.orders.tsx"),
   ]),
+  route("webhooks/privacy", "routes/webhooks.privacy.tsx"),
   route("webhooks/app/uninstalled", "routes/webhooks.app.uninstalled.tsx"),
   route("webhooks/app/scopes_update", "routes/webhooks.app.scopes_update.tsx"),
 ] satisfies RouteConfig;

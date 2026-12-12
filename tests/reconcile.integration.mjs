@@ -20,8 +20,14 @@ test('reconciliation preserves renewable and concurrently replaced credentials',
    return {kind:'unauthorized'};
   },now),'changed');
   assert.equal((await db.session.findUnique({where:{id}})).accessToken,'new');
+  const oldRun = await db.syncRun.create({data:{shopId:shop,installationId:"gid://shopify/AppInstallation/1",
+    resource:"orders",idempotencyKey:"old",queryVersion:"orders-v1",windowKey:"full",status:"queued",checkpoint:{create:{}}}});
+  const unrelated = await db.syncRun.create({data:{shopId:shop,installationId:"gid://shopify/AppInstallation/2",
+    resource:"orders",idempotencyKey:"new",queryVersion:"orders-v1",windowKey:"full",status:"queued",checkpoint:{create:{}}}});
   assert.equal(await reconcileCredential(db,shop,async()=>({kind:'active',shopifyShopId:'gid://shopify/Shop/1',installationId:'gid://shopify/AppInstallation/2'}),now),'active');
   assert.equal((await db.shop.findUnique({where:{id:shop}})).installationId,'gid://shopify/AppInstallation/2');
+  assert.equal((await db.syncRun.findUniqueOrThrow({where:{shopId_id:{shopId:shop,id:oldRun.id}}})).status,"cancelled");
+  assert.equal((await db.syncRun.findUniqueOrThrow({where:{shopId_id:{shopId:shop,id:unrelated.id}}})).status,"queued");
   await db.session.update({where:{id},data:{expires:old,refreshTokenExpires:old}});
   assert.equal(await reconcileCredential(db,shop,unauthorized,now),'expired-credential-removed');
   assert.equal(await db.session.findUnique({where:{id}}),null);

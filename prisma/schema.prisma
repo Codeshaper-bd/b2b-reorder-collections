@@ -96,6 +96,7 @@ model Order {
   location CompanyLocation @relation(fields: [shopId, locationId], references: [shopId, id], onDelete: Restrict)
   items OrderItem[]
   schedules PaymentSchedule[]
+  schedulesVerifiedAt DateTime?
   @@id([shopId, id])
   @@index([shopId, orderedAt])
   @@index([shopId, locationId])
@@ -121,6 +122,9 @@ model PaymentSchedule {
   dueAt DateTime?
   completedAt DateTime?
   amount Decimal @db.Decimal(20, 4)
+  balanceDue Decimal? @db.Decimal(20, 4)
+  verifiedAt DateTime?
+  verifiedInstallationId String?
   currency String @db.VarChar(3)
   order Order @relation(fields: [shopId, orderId], references: [shopId, id], onDelete: Cascade)
   @@id([shopId, id])

@@ -62,9 +62,7 @@ export default function Index() {
         </PendingData>
       </AdminSection>
       <AdminSection heading="Outstanding invoices">
-        <PendingData>
-          Invoice information will be available after payment schedule synchronization. Outstanding balances have not been calculated.
-        </PendingData>
+        <s-link href="/app/receivables">View receivables and aging</s-link>
       </AdminSection>
     </AdminPage>
   );

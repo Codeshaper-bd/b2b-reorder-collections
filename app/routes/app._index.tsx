@@ -43,7 +43,10 @@ export default function Index() {
             <s-paragraph>Observed dates describe imported records. Older history or orders outside granted access may be unavailable.</s-paragraph>
           </s-stack>
         ) : <PendingData>Order history coverage has not been verified. Shopify limits order access to the most recent 60 days by default.</PendingData>}
-        <s-link href="/app/order-sync">Order sync activity</s-link>
+        <s-stack direction="inline" gap="base">
+          <s-link href="/app/orders">View orders</s-link>
+          <s-link href="/app/order-sync">Order sync activity</s-link>
+        </s-stack>
       </AdminSection>
       <AdminSection heading="Product catalog">
         <s-paragraph>View products stored in your workspace. Catalog synchronization is not yet active.</s-paragraph>
@@ -55,7 +58,7 @@ export default function Index() {
       </AdminSection>
       <AdminSection heading="Reorder opportunities">
         <PendingData>
-          Reorder opportunities will be available after order history synchronization.
+          Reorder opportunities will be available when the recommendation engine is enabled.
         </PendingData>
       </AdminSection>
       <AdminSection heading="Outstanding invoices">

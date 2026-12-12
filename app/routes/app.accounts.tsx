@@ -1,5 +1,5 @@
 import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
-import { useLoaderData, useNavigation, useSearchParams } from "react-router";
+import { isRouteErrorResponse, useLoaderData, useNavigation, useRouteError, useSearchParams } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticateTenant } from "../modules/tenant/auth.server";
 import { AdminPage, AdminSection } from "../components/native-admin";
@@ -45,7 +45,7 @@ export default function Account() {
               <s-table-header>Total</s-table-header><s-table-header>Outstanding</s-table-header>
             </s-table-header-row>
             <s-table-body>{account.orders.map(order => <s-table-row key={order.id}>
-              <s-table-cell>{order.name}</s-table-cell><s-table-cell>{new Date(order.orderedAt).toISOString().slice(0, 10)}</s-table-cell>
+              <s-table-cell><s-link href={`/app/orders?order=${encodeURIComponent(order.id)}`}>{order.name}</s-link></s-table-cell><s-table-cell>{new Date(order.orderedAt).toISOString().slice(0, 10)}</s-table-cell>
               <s-table-cell>{order.location.name}</s-table-cell><s-table-cell>{order.financialStatus}</s-table-cell>
               <s-table-cell>{order.currency} {order.total}</s-table-cell><s-table-cell>{order.currency} {order.outstanding}</s-table-cell>
             </s-table-row>)}</s-table-body>
@@ -61,6 +61,19 @@ export default function Account() {
       <AdminSection heading="Workspace"><s-link href="/app/companies">Back to company directory</s-link></AdminSection>
     </AdminPage>
   );
+}
+
+export function ErrorBoundary() {
+  const error = useRouteError();
+  if (isRouteErrorResponse(error) && [400, 404].includes(error.status)) {
+    return <AdminPage heading="Company account unavailable">
+      <AdminSection heading={error.status === 404 ? "Record not found" : "Invalid request"}>
+        <s-paragraph>Check the selected record or page and try again.</s-paragraph>
+        <s-link href="/app/companies">Back to company directory</s-link>
+      </AdminSection>
+    </AdminPage>;
+  }
+  return boundary.error(error);
 }
 
 export const headers: HeadersFunction = (args) => boundary.headers(args);

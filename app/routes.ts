@@ -11,6 +11,7 @@ export default [
     route("variants", "routes/app.variants.tsx"),
     route("companies", "routes/app.companies.tsx"),
     route("order-sync", "routes/app.order-sync.tsx"),
+    route("orders", "routes/app.orders.tsx"),
   ]),
   route("webhooks/privacy", "routes/webhooks.privacy.tsx"),
   route("webhooks/app/uninstalled", "routes/webhooks.app.uninstalled.tsx"),

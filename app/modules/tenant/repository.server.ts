@@ -95,6 +95,41 @@ export async function scopedRepository(db: PrismaClient, authenticatedShop: stri
           orderHistoryNewestAt: true, orderHistoryCount: true },
       });
     },
+    listOrdersPage: async (page: number) => {
+      if (!Number.isSafeInteger(page) || page < 1 || page > 1000) throw new Response("Invalid page", { status: 400 });
+      const rows = await db.order.findMany({
+        where: { shopId }, orderBy: [{ orderedAt: "desc" }, { id: "asc" }], skip: (page - 1) * 25, take: 26,
+        select: { id: true, name: true, orderedAt: true, financialStatus: true, total: true, outstanding: true,
+          currency: true, location: { select: { name: true, company: { select: { name: true } } } } },
+      });
+      return { rows: rows.slice(0, 25).map(row => ({ ...row, total: row.total.toString(), outstanding: row.outstanding.toString() })),
+        hasPreviousPage: page > 1, hasNextPage: page < 1000 && rows.length > 25, limitReached: page === 1000 && rows.length > 25 };
+    },
+    orderLinesPage: async (orderId: string, page: number) => {
+      if (!/^gid:\/\/shopify\/Order\/\d+$/.test(orderId) || !Number.isSafeInteger(page) || page < 1 || page > 1000)
+        throw new Response("Invalid order query", { status: 400 });
+      const order = await db.order.findUnique({ where: { shopId_id: { shopId, id: orderId } },
+        select: { name: true, id: true, currency: true, total: true, outstanding: true } });
+      if (!order) return null;
+      const rows = await db.orderItem.findMany({
+        where: { shopId, orderId }, orderBy: { id: "asc" }, skip: (page - 1) * 25, take: 26,
+        select: { id: true, sku: true, quantity: true, variantId: true, currency: true, originalUnitPrice: true, discountedTotal: true },
+      });
+      return { order: { ...order, total: order.total.toString(), outstanding: order.outstanding.toString() },
+        rows: rows.slice(0, 25).map(row => ({ ...row, originalUnitPrice: row.originalUnitPrice?.toString() ?? null,
+          discountedTotal: row.discountedTotal?.toString() ?? null })),
+        hasPreviousPage: page > 1, hasNextPage: page < 1000 && rows.length > 25, limitReached: page === 1000 && rows.length > 25 };
+    },
+    syncActivity: async () => {
+      const shop = await db.shop.findUnique({ where: { id: shopId }, select: { installationId: true } });
+      if (!shop?.installationId) return [];
+      return db.syncRun.findMany({
+        where: { shopId, installationId: shop.installationId },
+        orderBy: [{ updatedAt: "desc" }, { id: "desc" }], take: 25,
+        select: { id: true, resource: true, status: true, pageCount: true, attempts: true, updatedAt: true,
+          nextAttemptAt: true, safeErrorCode: true, checkpoint: { select: { completed: true } } },
+      });
+    },
     getOrder: (id: string) => db.order.findUnique({ where: { shopId_id: { shopId, id } } }),
     getOrderItem: (id: string) => db.orderItem.findUnique({ where: { shopId_id: { shopId, id } } }),
     getPaymentSchedule: (id: string) => db.paymentSchedule.findUnique({ where: { shopId_id: { shopId, id } } }),

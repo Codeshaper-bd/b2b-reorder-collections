@@ -1,4 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
+import { readLocationCadence } from "../reorder/cadence.server.ts";
 
 // Only call with a shop domain obtained from verified Shopify authentication.
 export async function scopedRepository(db: PrismaClient, authenticatedShop: string) {
@@ -84,6 +85,7 @@ export async function scopedRepository(db: PrismaClient, authenticatedShop: stri
         limitReached: page === 1000 && rows.length > 50 };
     },
     getVariant: (id: string) => db.productVariant.findUnique({ where: { shopId_id: { shopId, id } } }),
+    locationCadence: (locationId: string, scope: string, asOf: Date) => readLocationCadence(db, shopId, locationId, scope, asOf),
     orderHistoryCoverage: async () => {
       const installation = await db.shop.findUnique({ where: { id: shopId }, select: { installationId: true } });
       if (!installation?.installationId) return null;

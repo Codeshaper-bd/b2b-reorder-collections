@@ -57,9 +57,8 @@ export default function Index() {
         <s-link href="/app/companies">View companies and locations</s-link>
       </AdminSection>
       <AdminSection heading="Reorder opportunities">
-        <PendingData>
-          Reorder opportunities will be available when the recommendation engine is enabled.
-        </PendingData>
+        <s-paragraph>Open a company account and select a location to view its observed purchase cadence and confidence.</s-paragraph>
+        <s-link href="/app/companies">View company directory</s-link>
       </AdminSection>
       <AdminSection heading="Outstanding invoices">
         <PendingData>

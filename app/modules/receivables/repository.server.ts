@@ -46,13 +46,13 @@ export async function setReminderDispute(db: PrismaClient, identity: Identity, o
 export async function refreshSchedules(db: PrismaClient, identity: Identity, orderId: string, send: Send, captureSandbox = false) {
   if (!/^gid:\/\/shopify\/Order\/\d{1,30}$/.test(orderId)) throw new Error("invalid-order");
   const key = {shopId:identity.shopId,id:orderId};
-  const read = {where:{shopId_id:key},select:{id:true,locationId:true,outstanding:true,currency:true,schedulesVerifiedAt:true,...disputeSelect}} as const;
+  const read = {where:{shopId_id:key},select:{id:true,name:true,locationId:true,outstanding:true,currency:true,schedulesVerifiedAt:true,...disputeSelect}} as const;
   const [order,shop] = await Promise.all([
     db.order.findUnique(read),
     db.shop.findUnique({where:{id:identity.shopId},select:{shopifyShopId:true,domain:true,installationId:true}}),
   ]);
   if (!order || !shop?.shopifyShopId || shop.domain!==identity.domain || shop.installationId!==identity.installationId) throw new Error("schedule-identity");
-  const rows = await fetchSchedules(send,{...identity,shopifyShopId:shop.shopifyShopId},order);
+  const { rows, accountUrl } = await fetchSchedules(send,{...identity,shopifyShopId:shop.shopifyShopId},order);
   const snapshot = await db.$transaction(async tx=>{
     const verifiedAt = await lockIdentity(tx,identity);
     const current = await tx.order.findUnique(read);
@@ -68,6 +68,7 @@ export async function refreshSchedules(db: PrismaClient, identity: Identity, ord
     await tx.order.update({where:{shopId_id:key},data:{schedulesVerifiedAt:verifiedAt}});
     const disputeState = reminderDisputeState(current, identity.installationId);
     const preview = previewPaymentReminders(current, rows, verifiedAt, disputeState === "cleared");
+    const paymentInstructions = `Sign in to your store customer account, open order ${current.name}, and select Pay now if available.`;
     let capturedCount = 0;
     if (captureSandbox && preview.drafts.length) {
       const capture = await tx.paymentReminderCapture.createMany({
@@ -78,14 +79,21 @@ export async function refreshSchedules(db: PrismaClient, identity: Identity, ord
           scheduleId: draft.id,
           phase: draft.phase,
           subject: draft.subject,
-          body: draft.body,
+          body: [draft.body, paymentInstructions, accountUrl].filter(Boolean).join("\n"),
           capturedAt: verifiedAt,
         })),
         skipDuplicates: true,
       });
       capturedCount = capture.count;
     }
-    return { preview, capturedCount };
+    return {
+      preview: {
+        ...preview,
+        paymentInstructions: preview.drafts.length ? paymentInstructions : null,
+        accountUrl: preview.drafts.length ? accountUrl : null,
+      },
+      capturedCount,
+    };
   });
   return snapshot;
 }

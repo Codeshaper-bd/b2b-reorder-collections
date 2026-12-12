@@ -10,7 +10,7 @@ test("sandbox capture deduplicates and skips writes after dispute hold or live s
   let liveBalance = "10";
   let writeCalls = 0;
   const seen = new Set();
-  const order = { id, locationId, currency: "USD", outstanding: { toString: () => "10", equals: () => true } };
+  const order = { id, name: "#1001", locationId, currency: "USD", outstanding: { toString: () => "10", equals: () => true } };
   const tx = {
     $queryRaw: async (query) => query.join("").includes("FOR UPDATE")
       ? [{ installationId: identity.installationId }] : [{ now: new Date("2026-12-12T10:00Z") }],
@@ -21,6 +21,8 @@ test("sandbox capture deduplicates and skips writes after dispute hold or live s
       writeCalls++;
       assert.equal(skipDuplicates, true);
       assert.equal(data.length, 1);
+      assert.match(data[0].body, /open order #1001/);
+      assert.match(data[0].body, /https:\/\/test.myshopify.com\/account$/);
       const [{ shopId, installationId, orderId, scheduleId, phase }] = data;
       const key = JSON.stringify([shopId, installationId, orderId, scheduleId, phase]);
       if (seen.has(key)) return { count: 0 };
@@ -30,11 +32,11 @@ test("sandbox capture deduplicates and skips writes after dispute hold or live s
   };
   const db = {
     order: tx.order,
-    shop: { findUnique: async () => ({ ...identity, shopifyShopId: "shop" }) },
+    shop: { findUnique: async () => ({ ...identity, shopifyShopId: "gid://shopify/Shop/1" }) },
     $transaction: run => run(tx),
   };
   const send = async () => Response.json({ data: {
-    shop: { id: "shop", myshopifyDomain: identity.domain },
+    shop: { id: "gid://shopify/Shop/1", myshopifyDomain: identity.domain, customerAccountsV2: { customerAccountsVersion: "NEW_CUSTOMER_ACCOUNTS", url: "https://test.myshopify.com/account" } },
     currentAppInstallation: { id: "install", accessScopes: [{ handle: "read_orders" }, { handle: "read_payment_terms" }] },
     order: { id, updatedAt: "2026-12-12T09:00Z", purchasingEntity: { __typename: "PurchasingCompany", location: { id: locationId } },
       totalOutstandingSet: { shopMoney: { amount: liveBalance, currencyCode: "USD" } },

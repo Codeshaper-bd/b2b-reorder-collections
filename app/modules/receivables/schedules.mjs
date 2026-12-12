@@ -1,7 +1,8 @@
+import { customerAccountDestination } from "./payment-destination.mjs";
 import { MAX_SCHEDULES, moneyUnits } from "./aging.mjs";
 
 export const scheduleQuery = `query ReceivableSchedules($id: ID!, $after: String) {
-  shop { id myshopifyDomain }
+  shop { id myshopifyDomain customerAccountsV2 { customerAccountsVersion url } }
   currentAppInstallation { id accessScopes { handle } }
   order(id: $id) {
     id updatedAt totalOutstandingSet { shopMoney { amount currencyCode } }
@@ -20,7 +21,7 @@ function date(value) {
 }
 
 export async function fetchSchedules(send, identity, order) {
-  let after = null, updatedAt;
+  let after = null, updatedAt, accountUrl;
   const rows = [], cursors = new Set(), ids = new Set();
   do {
     const response = await send(scheduleQuery,{variables:{id:order.id,after},tries:1,signal:AbortSignal.timeout(10000)});
@@ -34,11 +35,14 @@ export async function fetchSchedules(send, identity, order) {
         remote.purchasingEntity?.__typename !== "PurchasingCompany" || remote.purchasingEntity.location?.id !== order.locationId) {
       throw new Error("schedule-identity");
     }
+    const destination = customerAccountDestination(shop.customerAccountsV2, identity);
+    if (after === null) accountUrl = destination;
+    else if (accountUrl !== destination) accountUrl = null;
     if (!date(remote.updatedAt) || (updatedAt && updatedAt !== remote.updatedAt)) throw new Error("order-changed");
     updatedAt = remote.updatedAt;
     const money = remote.totalOutstandingSet?.shopMoney;
     if (money?.currencyCode !== order.currency || moneyUnits(money.amount) !== moneyUnits(order.outstanding.toString())) throw new Error("order-changed");
-    if (remote.paymentTerms === null && after === null) return [];
+    if (remote.paymentTerms === null && after === null) return { rows: [], accountUrl: null };
     const {nodes,pageInfo} = remote.paymentTerms?.paymentSchedules ?? {};
     if (!Array.isArray(nodes) || nodes.length > 25 || typeof pageInfo?.hasNextPage !== "boolean") throw new Error("schedule-incomplete");
     for (const row of nodes) {
@@ -55,5 +59,5 @@ export async function fetchSchedules(send, identity, order) {
     if (pageInfo.hasNextPage && (typeof after !== "string" || !after || after.length > 1024 || cursors.has(after) || !nodes.length)) throw new Error("schedule-cursor");
     if (after) cursors.add(after);
   } while (after);
-  return rows;
+  return { rows, accountUrl };
 }

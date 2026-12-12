@@ -65,6 +65,8 @@ export default function Receivables() {
       {result.preview.status === "unverified" && <s-paragraph>Reminder paused. Shopify installment balances or due dates could not be reconciled.</s-paragraph>}
       {result.preview.status === "settled" && <s-paragraph>This order is settled.</s-paragraph>}
       {result.preview.status === "ready" && !result.preview.drafts.length && <s-paragraph>No installments are due within seven days or overdue.</s-paragraph>}
+      {result.preview.paymentInstructions && <s-paragraph>{result.preview.paymentInstructions}</s-paragraph>}
+      {result.preview.accountUrl && <s-link href={result.preview.accountUrl}>Open Shopify customer account</s-link>}
       {result.preview.drafts.map(draft => <s-section key={draft.id} heading={draft.subject}>
         <s-paragraph>{draft.body}</s-paragraph>
       </s-section>)}

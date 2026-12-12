@@ -1,7 +1,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { lockIdentity } from "../sync/persistence.server.ts";
 import { MAX_ORDERS, MAX_SCHEDULES, summarizeReceivables } from "./aging.mjs";
-import { reminderDisputeState } from "./reminder-preview.mjs";
+import { previewPaymentReminders, reminderDisputeState } from "./reminder-preview.mjs";
 import { fetchSchedules } from "./schedules.mjs";
 
 const disputeSelect = { reminderDisputeHeld: true, reminderDisputeInstallationId: true } as const;
@@ -43,7 +43,7 @@ export async function setReminderDispute(db: PrismaClient, identity: Identity, o
   });
 }
 
-export async function refreshSchedules(db: PrismaClient, identity: Identity, orderId: string, send: Send) {
+export async function refreshSchedules(db: PrismaClient, identity: Identity, orderId: string, send: Send, captureSandbox = false) {
   if (!/^gid:\/\/shopify\/Order\/\d{1,30}$/.test(orderId)) throw new Error("invalid-order");
   const key = {shopId:identity.shopId,id:orderId};
   const read = {where:{shopId_id:key},select:{id:true,locationId:true,outstanding:true,currency:true,schedulesVerifiedAt:true,...disputeSelect}} as const;
@@ -66,7 +66,26 @@ export async function refreshSchedules(db: PrismaClient, identity: Identity, ord
     await tx.paymentSchedule.deleteMany({where:{shopId:identity.shopId,orderId}});
     if (rows.length) await tx.paymentSchedule.createMany({data:rows.map(row=>({...row,shopId:identity.shopId,orderId,verifiedAt,verifiedInstallationId:identity.installationId}))});
     await tx.order.update({where:{shopId_id:key},data:{schedulesVerifiedAt:verifiedAt}});
-    return { verifiedAt, disputeState: reminderDisputeState(current, identity.installationId) };
+    const disputeState = reminderDisputeState(current, identity.installationId);
+    const preview = previewPaymentReminders(current, rows, verifiedAt, disputeState === "cleared");
+    let capturedCount = 0;
+    if (captureSandbox && preview.drafts.length) {
+      const capture = await tx.paymentReminderCapture.createMany({
+        data: preview.drafts.map(draft => ({
+          shopId: identity.shopId,
+          installationId: identity.installationId,
+          orderId,
+          scheduleId: draft.id,
+          phase: draft.phase,
+          subject: draft.subject,
+          body: draft.body,
+          capturedAt: verifiedAt,
+        })),
+        skipDuplicates: true,
+      });
+      capturedCount = capture.count;
+    }
+    return { preview, capturedCount };
   });
-  return { order, rows, ...snapshot };
+  return snapshot;
 }

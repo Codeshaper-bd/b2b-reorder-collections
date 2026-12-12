@@ -6,8 +6,6 @@ import { AdminPage, AdminSection } from "../components/native-admin";
 import { authenticateTenantContext } from "../modules/tenant/auth.server";
 import { devScheduleRefreshEnabled, readReceivables, refreshSchedules, setReminderDispute } from "../modules/receivables/repository.server";
 
-import { previewPaymentReminders } from "../modules/receivables/reminder-preview.mjs";
-
 const labels = {
   current:"Current", days1to30:"1 to 30 days",days31to60:"31 to 60 days",
   days61to90:"61 to 90 days",days91plus:"91+ days",unallocated:"Unallocated",
@@ -27,18 +25,21 @@ export async function action({request}: ActionFunctionArgs) {
   const form = await request.formData();
   const order = form.get("order");
   const intent = form.get("intent");
-  if (typeof intent !== "string" || !["refresh-schedules", "preview-reminder", "hold-dispute", "clear-dispute"].includes(intent) || typeof order !== "string") throw new Response("Invalid request",{status:400});
+  if (typeof intent !== "string" || !["refresh-schedules", "preview-reminder", "capture-reminder", "hold-dispute", "clear-dispute"].includes(intent) || typeof order !== "string") throw new Response("Invalid request",{status:400});
   try {
     const identity = { ...context.identity, domain: context.domain };
     if (intent === "hold-dispute" || intent === "clear-dispute") {
       await setReminderDispute(db, identity, order, intent === "hold-dispute");
       return { ok: true, preview: null, message: "Reminder dispute status saved." };
     }
-    const { order: verifiedOrder, rows, verifiedAt, disputeState } = await refreshSchedules(db,identity,order,(query,options)=>context.admin.graphql(query,options));
-    const preview = intent === "preview-reminder"
-      ? previewPaymentReminders(verifiedOrder, rows, verifiedAt, disputeState === "cleared")
-      : null;
-    return {ok:true, preview, message: "Schedule snapshot refreshed."};
+    const capture = intent === "capture-reminder";
+    const snapshot = await refreshSchedules(db, identity, order,
+      (query, options) => context.admin.graphql(query, options), capture);
+    const preview = intent === "refresh-schedules" ? null : snapshot.preview;
+    const message = capture
+      ? `${snapshot.capturedCount} new reminders captured in the sandbox.`
+      : "Schedule snapshot refreshed.";
+    return { ok: true, preview, message };
   } catch { return {ok:false}; }
 }
 
@@ -82,6 +83,7 @@ export default function Receivables() {
               {report.disputes[row.id] !== "held" && <button type="submit" name="intent" value="hold-dispute" disabled={navigation.state !== "idle"}>Pause for dispute</button>}
               {report.disputes[row.id] !== "cleared" && <button type="submit" name="intent" value="clear-dispute" disabled={navigation.state !== "idle"}>Confirm no open dispute</button>}
               <button type="submit" name="intent" value="preview-reminder" disabled={navigation.state !== "idle"}>Preview reminder</button>
+              {report.disputes[row.id] === "cleared" && <button type="submit" name="intent" value="capture-reminder" disabled={navigation.state !== "idle"}>Capture in sandbox</button>}
             </s-stack>
           </Form></s-table-cell>}
         </s-table-row>)}</s-table-body>

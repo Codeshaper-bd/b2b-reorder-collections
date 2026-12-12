@@ -22,6 +22,7 @@ const snapshot = {
 function database({ companyId = snapshot.companyId, foreignLine = null, installationId = identity.installationId } = {}) {
   const orders = new Map();
   const lines = new Map();
+  const cancellations = [];
   const db = {
     async $transaction(run) {
       let locked = false;
@@ -40,6 +41,13 @@ function database({ companyId = snapshot.companyId, foreignLine = null, installa
           assert.deepEqual(where.shopId_id, { shopId: identity.shopId, id: snapshot.locationId });
           return { companyId };
         } },
+        reorderReminder: { updateMany: async ({where,data}) => {
+          assert.equal(locked,true);
+          assert.deepEqual(where,{shopId:identity.shopId,locationId:snapshot.locationId,state:"pending",
+            anchorOrderId:{not:snapshot.id},anchorOrderedAt:{lte:snapshot.orderedAt}});
+          assert.deepEqual(data,{state:"cancelled"});
+          cancellations.push(where);
+        } },
         orderItem: {
           findFirst: async ({ where }) => {
             assert.equal(where.shopId, identity.shopId);
@@ -51,7 +59,7 @@ function database({ companyId = snapshot.companyId, foreignLine = null, installa
             lines.set(create.id, lines.has(create.id) ? { ...lines.get(create.id), ...update } : create);
           },
         },
-        order: { upsert: async ({ create, update }) => {
+        order: { findUnique: async ({where}) => orders.get(where.shopId_id.id) ?? null, upsert: async ({ create, update }) => {
           assert.equal(create.shopId, identity.shopId);
           orders.set(create.id, orders.has(create.id) ? { ...orders.get(create.id), ...update } : create);
         } },
@@ -59,13 +67,14 @@ function database({ companyId = snapshot.companyId, foreignLine = null, installa
       return result;
     },
   };
-  return { db, orders, lines };
+  return { db, orders, lines, cancellations };
 }
 
 test("complete snapshot retries keep one order and preserve exact historical money", async () => {
-  const { db, orders, lines } = database();
+  const { db, orders, lines, cancellations } = database();
   assert.equal(await persistCompleteOrder(db, identity, snapshot), "persisted");
   assert.equal(await persistCompleteOrder(db, identity, snapshot), "persisted");
+  assert.equal(cancellations.length, 1);
   assert.equal(orders.size, 1);
   assert.equal(lines.size, 1);
   assert.equal(lines.get(snapshot.lines[0].id).originalUnitPrice, "12.345000000001");

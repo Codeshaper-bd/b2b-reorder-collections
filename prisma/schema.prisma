@@ -61,6 +61,7 @@ model CompanyLocation {
   name String
   company Company @relation(fields: [shopId, companyId], references: [shopId, id], onDelete: Cascade)
   orders Order[]
+  reminderPreferences ReminderPreference[]
   @@id([shopId, id])
   @@index([shopId, companyId])
 }
@@ -209,4 +210,30 @@ model SyncThrottle {
   shopId String @id
   nextEligibleAt DateTime
   shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+}
+
+model ReminderPreference {
+  shopId String
+  locationId String
+  installationId String
+  enabled Boolean @default(false)
+  location CompanyLocation @relation(fields: [shopId, locationId], references: [shopId, id], onDelete: Cascade)
+  jobs ReorderReminder[]
+  @@id([shopId, locationId, installationId])
+}
+
+model ReorderReminder {
+  id String @id @default(uuid())
+  shopId String
+  locationId String
+  installationId String
+  cycleDay String @db.VarChar(10)
+  dueAt DateTime
+  anchorOrderId String
+  anchorOrderedAt DateTime
+  state String @default("pending")
+  sandboxMessage Json?
+  preference ReminderPreference @relation(fields: [shopId, locationId, installationId], references: [shopId, locationId, installationId], onDelete: Cascade)
+  @@unique([shopId, locationId, installationId, cycleDay])
+  @@index([shopId, locationId, installationId, state, dueAt])
 }

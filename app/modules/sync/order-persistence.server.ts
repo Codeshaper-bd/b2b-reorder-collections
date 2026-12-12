@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { cancelSupersededReminders } from "../reorder/reminder-cancellation.server.ts";
 import { lockIdentity } from "./persistence.server.ts";
 
 type Money = { amount: string; currencyCode: string };
@@ -84,6 +85,9 @@ export async function writeCompleteOrder(tx: Prisma.TransactionClient, shopId: s
 
   const order = { locationId, name, orderedAt, financialStatus, currency,
     total: total.amount, outstanding: outstanding.amount };
+  const previous = await tx.order.findUnique({
+    where: { shopId_id: { shopId, id } }, select: { locationId: true, orderedAt: true },
+  });
   await tx.order.upsert({
     where: { shopId_id: { shopId, id } },
     create: { shopId, id, ...order },
@@ -97,6 +101,9 @@ export async function writeCompleteOrder(tx: Prisma.TransactionClient, shopId: s
       create: { shopId, id: line.id, orderId: id, ...values },
       update: values,
     });
+  }
+  if (!previous || previous.locationId !== locationId || previous.orderedAt.getTime() !== orderedAt.getTime()) {
+    await cancelSupersededReminders(tx, shopId, locationId, id, orderedAt);
   }
   return "persisted";
 }

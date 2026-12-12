@@ -14,6 +14,7 @@ export default [
     route("orders", "routes/app.orders.tsx"),
     route("reorder-cadence", "routes/app.reorder-cadence.tsx"),
   ]),
+  route("reminders/:purpose", "routes/reminders.$purpose.tsx"),
   route("webhooks/app/uninstalled", "routes/webhooks.app.uninstalled.tsx"),
   route("webhooks/app/scopes_update", "routes/webhooks.app.scopes_update.tsx"),
 ] satisfies RouteConfig;

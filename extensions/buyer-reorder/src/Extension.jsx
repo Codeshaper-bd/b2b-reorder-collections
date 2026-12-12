@@ -3,6 +3,7 @@
 import "@shopify/ui-extensions/preact";
 import { render } from "preact";
 import { useEffect, useState, useRef, useCallback } from "preact/hooks";
+import { QuickOrder } from "./QuickOrder.jsx";
 import { buyerContext, getOrderPage, getOrderLines, checkAvailability, isValidQuantity, setQuantity } from "./buyer-reorder.mjs";
 
 const api = /** @type {import("@shopify/ui-extensions/customer-account.page.render").Api} */ (/** @type {unknown} */ (shopify));
@@ -44,6 +45,8 @@ function LocationReorder({ buyer }) {
   const [basket, setBasket] = useState([]);
   const [selected, setSelected] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [quickBusy, setQuickBusy] = useState(false);
+  const blocked = busy || quickBusy;
   const [error, setError] = useState("");
   const requestRef = useRef(0);
   const cursorHistory = useRef(new Set());
@@ -105,7 +108,8 @@ function LocationReorder({ buyer }) {
   }
 
   function changeQuantity(id, value) {
-    if (!isValidQuantity(value)) {
+    const maximum = basket.find(line => line.id === id)?.maxQuantity ?? 2147483647;
+    if (!isValidQuantity(value, maximum)) {
       setError("Enter a valid whole quantity.");
       return;
     }
@@ -117,7 +121,7 @@ function LocationReorder({ buyer }) {
     {error && <s-banner tone="critical">{error}</s-banner>}
     <s-section heading="Order history">
       {history && <s-paragraph>{history.locationName}</s-paragraph>}
-      <s-button disabled={busy} onClick={() => loadOrders()}>Refresh history</s-button>
+      <s-button disabled={blocked} onClick={() => loadOrders()}>Refresh history</s-button>
       {busy && <s-spinner accessibilityLabel="Loading order information" />}
       {history?.orders.length === 0 && <s-paragraph>No orders available for this location.</s-paragraph>}
       <s-stack gap="base">
@@ -125,12 +129,21 @@ function LocationReorder({ buyer }) {
           <s-stack gap="small">
             <s-text>{order.name}</s-text>
             <s-text>{order.processedAt.slice(0, 10)}</s-text>
-            <s-button disabled={busy} onClick={() => selectOrder(order)}>Buy again</s-button>
+            <s-button disabled={blocked} onClick={() => selectOrder(order)}>Buy again</s-button>
           </s-stack>
         </s-box>)}
       </s-stack>
-      {history?.nextCursor && <s-button disabled={busy} onClick={() => loadOrders(history)}>Load more orders</s-button>}
+      {history?.nextCursor && <s-button disabled={blocked} onClick={() => loadOrders(history)}>Load more orders</s-button>}
     </s-section>
+    <QuickOrder buyer={buyer} readBuyer={read} query={(document, options) => api.query(document, options)}
+      disabled={busy} onBusyChange={setQuickBusy} onAuthorizationLost={() => {
+        setHistory(null);
+        setBasket([]);
+        setSelected(null);
+      }} onApply={items => {
+        setBasket(items);
+        setSelected({ name: "Quick order" });
+      }} />
     {selected && <s-section heading={`Basket from ${selected.name}`}>
       <s-banner tone="info">Review your quantities. Current company catalog availability, pricing and checkout totals will need confirmation before ordering.</s-banner>
       {basket.length === 0 && <s-paragraph>No items selected.</s-paragraph>}
@@ -141,13 +154,13 @@ function LocationReorder({ buyer }) {
             {line.variantTitle && <s-text>{line.variantTitle}</s-text>}
             {line.sku && <s-text>SKU: {line.sku}</s-text>}
             <s-badge tone={line.status === "unavailable" ? "critical" : "neutral"}>{line.reason}</s-badge>
-            <s-number-field label="Quantity" min={1} max={2147483647} step={1}
-              value={String(line.quantity)} disabled={line.status === "unavailable" || busy}
+            <s-number-field label="Quantity" min={1} max={line.maxQuantity ?? 2147483647} step={1}
+              value={String(line.quantity)} disabled={line.status === "unavailable" || blocked}
               onChange={event => {
                 const raw = /** @type {HTMLElementTagNameMap["s-number-field"]} */ (event.currentTarget).value;
                 changeQuantity(line.id, raw && Number(raw) > 0 ? Number(raw) : NaN);
               }} />
-            <s-button disabled={busy} onClick={() => changeQuantity(line.id, 0)}>Remove</s-button>
+            <s-button disabled={blocked} onClick={() => changeQuantity(line.id, 0)}>Remove</s-button>
           </s-stack>
         </s-box>)}
       </s-stack>

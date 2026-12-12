@@ -92,7 +92,7 @@ function connection(value, previous = null) {
   return { nodes: value.nodes, cursor };
 }
 
-async function verifyLocation(fetcher, context) {
+export async function verifyLocation(fetcher, context) {
   let after = null;
   const visitedContacts = new Set();
   for (let page = 0; page < maxPages; page++) {
@@ -221,12 +221,13 @@ export async function checkAvailability(query, lines) {
     ? { ...line, status: "unavailable", reason: "Currently unavailable in storefront" } : line);
 }
 
-export function isValidQuantity(quantity) {
-  return Number.isSafeInteger(quantity) && quantity >= 0 && quantity <= 2147483647;
+export function isValidQuantity(quantity, maximum = 2147483647) {
+  return Number.isSafeInteger(quantity) && quantity >= 0 && quantity <= maximum;
 }
 
 export function setQuantity(basket, lineId, quantity) {
-  if (!isValidQuantity(quantity)) throw new Error("Enter a valid whole quantity");
+  const line = basket.find(item => item.id === lineId);
+  if (!isValidQuantity(quantity, line?.maxQuantity ?? 2147483647)) throw new Error("Enter a valid whole quantity");
   return basket.flatMap(line => line.id !== lineId
     ? [line] : quantity === 0 ? [] : line.status === "unavailable" ? [line] : [{ ...line, quantity }]);
 }

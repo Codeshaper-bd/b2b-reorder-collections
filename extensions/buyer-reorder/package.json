@@ -1,0 +1,13 @@
+{
+  "name": "buyer-reorder",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@shopify/ui-extensions": "2026.10.3",
+    "@preact/signals": "^2.3.0",
+    "preact": "^10.26.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit --allowJs --checkJs --jsx react-jsx --jsxImportSource preact --module esnext --moduleResolution bundler --target es2022 --skipLibCheck src/Extension.jsx"
+  }
+}

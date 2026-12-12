@@ -7,6 +7,7 @@ export default [
   route("app", "routes/app.tsx", [
     index("routes/app._index.tsx"),
     route("products", "routes/app.products.tsx"),
+    route("accounts", "routes/app.accounts.tsx"),
     route("variants", "routes/app.variants.tsx"),
     route("companies", "routes/app.companies.tsx"),
     route("order-sync", "routes/app.order-sync.tsx"),

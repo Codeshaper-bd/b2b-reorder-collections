@@ -6,15 +6,29 @@ import { AdminPage, AdminSection, PendingData } from "../components/native-admin
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const repository = await authenticateTenant(request);
-  return { coverage: await repository.orderHistoryCoverage() };
+  const [coverage, overview] = await Promise.all([
+    repository.orderHistoryCoverage(), repository.workspaceOverview(),
+  ]);
+  return { coverage, overview };
 };
 
 export default function Index() {
-  const { coverage } = useLoaderData<typeof loader>();
+  const { coverage, overview } = useLoaderData<typeof loader>();
   return (
     <AdminPage heading="B2B Reorder & Collections">
       <AdminSection heading="Workspace overview">
-        <s-paragraph>Your merchant workspace is connected.</s-paragraph>
+        <s-paragraph>Stored workspace records. Counts reflect imported data and can change as synchronization progresses.</s-paragraph>
+        <s-grid gridTemplateColumns="repeat(auto-fit, minmax(140px, 1fr))" gap="base">
+          {[
+            ["Companies", overview.companies], ["Locations", overview.locations],
+            ["Products", overview.products], ["Active variants", overview.variants],
+            ["Orders", overview.orders], ["Line items", overview.lineItems],
+          ].map(([label, count]) => (
+            <s-box key={label} border="base" borderRadius="base" padding="base">
+              <s-stack gap="small"><s-text color="subdued">{label}</s-text><s-heading>{count}</s-heading></s-stack>
+            </s-box>
+          ))}
+        </s-grid>
       </AdminSection>
       <AdminSection heading="Data synchronization">
         {coverage?.orderHistoryAccess ? (
